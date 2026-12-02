@@ -25,7 +25,7 @@ const FriendCard = ({ friend, onPress, onLongPress, onPhotoPress, onPhotoLongPre
         initialPhotos={photos}
         fetchFn={fetchFn}
         theme={theme}
-        onPhotoPress={() => onPhotoPress ? onPhotoPress(friend) : onPress(friend)}
+        onPhotoPress={(photo, index) => (onPhotoPress ?? onPress)(friend, photo, index)}
         onPhotoLongPress={() => onPhotoLongPress ? onPhotoLongPress(friend) : onLongPress(friend)}
       />
       <Pressable

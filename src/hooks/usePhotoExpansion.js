@@ -27,6 +27,12 @@ export default function usePhotoExpansion () {
     })
   }, [])
 
+  // Idempotent expand for programmatic jumps (deep-link / list tap): unlike toggleExpand,
+  // re-expanding the same photo must not collapse it.
+  const expandPhoto = useCallback((itemId) => {
+    setExpandedPhotoId(itemId)
+  }, [])
+
   const collapseExpanded = useCallback(() => {
     setExpandedPhotoId(null)
   }, [])
@@ -35,6 +41,7 @@ export default function usePhotoExpansion () {
     expandedItemIds,
     getExpandedHeight,
     toggleExpand,
+    expandPhoto,
     collapseExpanded,
     masonryRef
   }

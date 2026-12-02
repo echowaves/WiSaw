@@ -7,7 +7,7 @@ import {
   Alert
 } from 'react-native'
 import { useAtom, useAtomValue, useSetAtom } from 'jotai'
-import { showSuccessToast } from '../../utils/showToast'
+import { showSuccessToast, showInfoToast } from '../../utils/showToast'
 import showErrorToast from '../../utils/showErrorToast'
 import showConfirmAlert from '../../utils/showConfirmAlert'
 import { router, useLocalSearchParams, useNavigation, useFocusEffect } from 'expo-router'
@@ -33,6 +33,7 @@ import {
 } from '../../utils/photoListHelpers'
 import usePhotoExpansion from '../../hooks/usePhotoExpansion'
 import useFeedLoader from '../../hooks/useFeedLoader'
+import useJumpToPhoto from '../../hooks/useJumpToPhoto'
 import MergeWaveModal from '../../components/MergeWaveModal'
 import ActionMenu from '../../components/ActionMenu'
 import PhotosListContext from '../../contexts/PhotosListContext'
@@ -45,7 +46,18 @@ import QuickActionsModalWrapper from '../../components/QuickActionsModalWrapper'
 const FOOTER_HEIGHT = 90
 
 const WaveDetail = () => {
-  const { waveUuid, waveName: initialWaveName, myRole: initialRole, isFrozen: initialFrozen } = useLocalSearchParams()
+  const {
+    waveUuid,
+    waveName: initialWaveName,
+    myRole: initialRole,
+    isFrozen: initialFrozen,
+    targetPhotoId: rawTargetPhotoId,
+    targetPhotoIndex: rawTargetPhotoIndex
+  } = useLocalSearchParams()
+  // Route params arrive as strings; '' means the jump was already consumed. Photo ids are
+  // GraphQL String!, so the id stays text — coercing it to a number never matches a feed item.
+  const targetPhotoId = rawTargetPhotoId ? String(rawTargetPhotoId) : null
+  const targetPhotoIndex = rawTargetPhotoIndex ? Number(rawTargetPhotoIndex) : NaN
   const [uuid] = useAtom(STATE.uuid)
   const [isDarkMode] = useAtom(STATE.isDarkMode)
   const navigation = useNavigation()
@@ -79,8 +91,10 @@ const WaveDetail = () => {
     setPhotosList,
     loading,
     stopLoading,
+    pageNumber: feedPageNumber,
     reload: feedReload,
-    handleLoadMore: feedHandleLoadMore
+    handleLoadMore: feedHandleLoadMore,
+    loadPagesUpTo: feedLoadPagesUpTo
   } = useFeedLoader(async (fetchParams) => {
     // Transform photos to include wave-specific freeze info
     const data = await reducer.fetchWavePhotos({
@@ -156,7 +170,8 @@ const WaveDetail = () => {
     masonryRef,
     expandedItemIds,
     getExpandedHeight,
-    toggleExpand
+    toggleExpand,
+    expandPhoto
   } = usePhotoExpansion()
 
   const isOwner = myRole === 'owner'
@@ -191,6 +206,25 @@ const WaveDetail = () => {
   const handleLoadMore = useCallback(() => {
     feedHandleLoadMore(getFetchParams())
   }, [feedHandleLoadMore, getFetchParams])
+
+  // Opened from a wave-card thumbnail tap: page to that photo, then expand it inline.
+  const jumpLoadPagesUpTo = useCallback((pageIndex) => {
+    feedLoadPagesUpTo(getFetchParams(), pageIndex)
+  }, [feedLoadPagesUpTo, getFetchParams])
+
+  useJumpToPhoto({
+    targetPhotoId,
+    targetPhotoIndex,
+    photosList,
+    loading,
+    stopLoading,
+    pageNumber: feedPageNumber,
+    loadPagesUpTo: jumpLoadPagesUpTo,
+    loadMore: handleLoadMore,
+    expandPhoto,
+    onNotFound: () => showInfoToast('That photo is no longer in this wave', { topOffset: toastTopOffset }),
+    onConsumed: () => router.setParams({ targetPhotoId: '', targetPhotoIndex: '' })
+  })
 
   const showHeaderMenu = () => {
     setMenuVisible(true)

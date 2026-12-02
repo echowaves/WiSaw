@@ -363,14 +363,19 @@ const FriendsList = () => {
     setMenuVisible(true)
   }, [])
 
-  const handleFriendPress = useCallback((friend) => {
+  const handleFriendPress = useCallback((friend, targetPhoto, targetPhotoIndex) => {
     const friendUserUuid = friend.uuid1 === uuid ? friend.uuid2 : friend.uuid1
     router.push({
+      // The uuid lives only in the path — repeating it in params makes expo-router warn and
+      // strip the segment.
       pathname: `/friendships/${friendUserUuid}`,
       params: {
-        friendUuid: friendUserUuid,
         friendName: friend?.contact || 'Unnamed Friend',
-        friendshipUuid: friend.friendshipUuid
+        friendshipUuid: friend.friendshipUuid,
+        // A thumb tap carries the photo through so the feed can expand it on arrival.
+        ...(targetPhoto?.id != null
+          ? { targetPhotoId: String(targetPhoto.id), targetPhotoIndex: String(targetPhotoIndex ?? 0) }
+          : {})
       }
     })
   }, [uuid])

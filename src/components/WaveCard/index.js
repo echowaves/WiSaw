@@ -19,10 +19,11 @@ const WaveCard = ({ wave, onPress, onLongPress, theme, selectMode, selected, onT
   }, [wave.waveUuid])
 
   // In selection mode, tapping the card does nothing - only checkbox toggles selection
-  // In browse mode, tap navigates to wave detail
-  const handlePress = () => {
+  // In browse mode, tap navigates to wave detail. A thumb tap carries the photo and its
+  // strip index so the feed can jump straight to it; the card body calls with no arguments.
+  const handlePress = (photo, index) => {
     if (!selectMode) {
-      onPress(wave)
+      onPress(wave, photo, index)
     }
   }
 

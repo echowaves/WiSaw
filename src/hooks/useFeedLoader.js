@@ -14,6 +14,38 @@ import { subscribeToPhotoRefresh } from '../events/photoRefreshBus'
 const hasValidDimensions = (photo) =>
   Number.isFinite(photo?.width) && Number.isFinite(photo.height) && photo.width > 0 && photo.height > 0
 
+/** Pages fetched at once by loadPagesUpTo; deeper targets arrive in successive batches. */
+export const MAX_PAGES_PER_JUMP_CALL = 5
+
+/**
+ * Merge concurrently fetched pages into one ordered append. Returns null when a page
+ * failed or belongs to a superseded batch, so the caller can fall back to linear paging
+ * rather than leaving a hole in the feed.
+ */
+const mergePages = (results, batch) => {
+  const photos = []
+  let ended = false
+  for (const res of results) {
+    if (res == null || res.error != null || res.batch !== batch) return null
+    photos.push(...(res.photos || []))
+    if (res.noMoreData) ended = true
+  }
+  return { photos, ended }
+}
+
+/** Append incoming photos that aren't already in the list, freezing each as it lands. */
+const appendUnique = (currentList, incoming) => {
+  const seen = new Set(currentList.map((p) => p?.id))
+  const fresh = []
+  for (const photo of incoming) {
+    const frozen = createFrozenPhoto(photo)
+    if (seen.has(frozen?.id)) continue
+    seen.add(frozen?.id)
+    fresh.push(frozen)
+  }
+  return [...currentList, ...fresh]
+}
+
 /**
  * Shared feed loading hook — manages photo list state, pagination,
  * abort control, freeze/dedup, and event subscriptions.
@@ -38,6 +70,12 @@ export default function useFeedLoader (fetchFn, {
   // Per-instance batch token: each mounted feed instance gets its own token so
   // a reload in one instance cannot invalidate another instance's in-flight loads.
   const batchRef = useRef(Crypto.randomUUID())
+  // Highest page index appended so far (-1 before the first page lands), so a
+  // loadPagesUpTo batch never re-fetches pages already in state.
+  const pagesLoadedRef = useRef(-1)
+  // True while a jump-to-photo batch is in flight, so a scroll-triggered page load can't
+  // stack a second fan-out on top of it.
+  const jumpBatchActiveRef = useRef(false)
   fetchFnRef.current = fetchFn
 
   // Subscribe to upload completions (opt-in)
@@ -161,6 +199,9 @@ export default function useFeedLoader (fetchFn, {
           )
           return deduplicatedList
         })
+        if (effectivePage > pagesLoadedRef.current) {
+          pagesLoadedRef.current = effectivePage
+        }
         // Auto-page in search mode: continue loading next pages without
         // waiting for onEndReached (which may not fire in column-mode masonry)
         if (effectiveSearchTerm && effectiveSearchTerm.length > 0 && !noMoreData && nextPage != null) {
@@ -191,6 +232,7 @@ export default function useFeedLoader (fetchFn, {
     setConsecutiveEmptyResponses(0)
     setPhotosList([])
     setPageNumber(0)
+    pagesLoadedRef.current = -1
 
     await load(fetchParams, searchTermOverride, signal, 0)
   }, [load])
@@ -202,6 +244,54 @@ export default function useFeedLoader (fetchFn, {
       return newPage
     })
   }, [load])
+
+  /**
+   * Fetch every page up to `targetPageIndex` concurrently and append them in page order.
+   * Used by jump-to-photo; ordinary infinite scroll keeps using handleLoadMore. A failed
+   * page leaves the list untouched so linear paging can recover from it.
+   */
+  const loadPagesUpTo = useCallback(async (fetchParams, targetPageIndex) => {
+    // One jump batch at a time: `loading` alone doesn't serialise it, because an unrelated
+    // page fetch can clear the flag while this batch is still in flight.
+    if (jumpBatchActiveRef.current) return
+    const from = pagesLoadedRef.current + 1
+    // Cap the fan-out: a deep tap could otherwise fire dozens of simultaneous Lambda-backed
+    // queries. The jump hook re-runs and issues the next batch until the target lands.
+    const to = Math.min(Math.max(from, targetPageIndex), from + MAX_PAGES_PER_JUMP_CALL - 1)
+    if (from > to) return
+
+    jumpBatchActiveRef.current = true
+    const controller = new AbortController()
+    abortControllerRef.current = controller
+    const batch = batchRef.current
+    setLoading(true)
+
+    const requests = []
+    for (let page = from; page <= to; page++) {
+      requests.push(fetchFnRef.current({
+        ...fetchParams,
+        searchTerm: searchTermRef.current,
+        batch,
+        pageNumber: page
+      }).catch(() => null))
+    }
+    const results = await Promise.all(requests)
+    jumpBatchActiveRef.current = false
+
+    if (controller.signal.aborted) return
+    const merged = mergePages(results, batch)
+    setLoading(false)
+    if (merged === null) return
+
+    // Only count progress the feed actually grew by: advancing past an empty or failed range
+    // would strand the jump short of its target and waste the next batch on the same pages.
+    if (merged.photos.length > 0) {
+      setPhotosList((currentList) => appendUnique(currentList, merged.photos))
+      pagesLoadedRef.current = to
+      setPageNumber(to)
+    }
+    if (merged.ended) setStopLoading(true)
+  }, [])
 
   const removePhoto = useCallback((photoId) => {
     setPhotosList((currentList) => currentList.filter((p) => p.id !== photoId))
@@ -220,6 +310,7 @@ export default function useFeedLoader (fetchFn, {
     reload,
     load,
     handleLoadMore,
+    loadPagesUpTo,
     removePhoto,
     abort
   }

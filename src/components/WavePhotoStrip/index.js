@@ -100,7 +100,7 @@ const WavePhotoStrip = ({ initialPhotos = [], fetchFn, theme, onPhotoPress, onPh
     )
   }
 
-  const renderItem = ({ item }) => {
+  const renderItem = ({ item, index }) => {
     if (!isValidImageUri(item.thumbUrl)) {
       return <View style={[styles.thumbnail, { backgroundColor: theme.INTERACTIVE_BACKGROUND }]} />
     }
@@ -138,7 +138,7 @@ const WavePhotoStrip = ({ initialPhotos = [], fetchFn, theme, onPhotoPress, onPh
     if (onPhotoPress || onPhotoLongPress) {
       return (
         <Pressable
-          onPress={onPhotoPress ? () => onPhotoPress(item) : undefined}
+          onPress={onPhotoPress ? () => onPhotoPress(item, index) : undefined}
           onLongPress={onPhotoLongPress ? () => onPhotoLongPress(item) : undefined}
         >
           {image}

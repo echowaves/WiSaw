@@ -7,7 +7,7 @@ import {
   TouchableOpacity
 } from 'react-native'
 import { useAtom, useSetAtom } from 'jotai'
-import { showSuccessToast } from '../../utils/showToast'
+import { showSuccessToast, showInfoToast } from '../../utils/showToast'
 import showErrorToast from '../../utils/showErrorToast'
 import showConfirmAlert from '../../utils/showConfirmAlert'
 import { router, useLocalSearchParams } from 'expo-router'
@@ -26,6 +26,7 @@ import InteractionHintBanner from '../../components/ui/InteractionHintBanner'
 import { createFrozenPhoto } from '../../utils/photoListHelpers'
 import useFeedLoader from '../../hooks/useFeedLoader'
 import usePhotoExpansion from '../../hooks/usePhotoExpansion'
+import useJumpToPhoto from '../../hooks/useJumpToPhoto'
 import ActionMenu from '../../components/ActionMenu'
 import NamePicker from '../../components/NamePicker'
 import * as friendsHelper from '../FriendsList/friends_helper'
@@ -33,7 +34,17 @@ import AppHeader from '../../components/AppHeader'
 import QuickActionsModalWrapper from '../../components/QuickActionsModalWrapper'
 
 const FriendDetail = () => {
-  const { friendUuid, friendName: initialFriendName, friendshipUuid } = useLocalSearchParams()
+  const {
+    friendUuid,
+    friendName: initialFriendName,
+    friendshipUuid,
+    targetPhotoId: rawTargetPhotoId,
+    targetPhotoIndex: rawTargetPhotoIndex
+  } = useLocalSearchParams()
+  // Route params arrive as strings; '' means the jump was already consumed. Photo ids are
+  // GraphQL String!, so the id stays text — coercing it to a number never matches a feed item.
+  const targetPhotoId = rawTargetPhotoId ? String(rawTargetPhotoId) : null
+  const targetPhotoIndex = rawTargetPhotoIndex ? Number(rawTargetPhotoIndex) : NaN
   const [uuid] = useAtom(STATE.uuid)
   const [isDarkMode] = useAtom(STATE.isDarkMode)
   const [friendName, setFriendName] = useState(initialFriendName || 'Friend')
@@ -45,8 +56,10 @@ const FriendDetail = () => {
     setPhotosList,
     loading,
     stopLoading,
+    pageNumber: feedPageNumber,
     reload: feedReload,
-    handleLoadMore: feedHandleLoadMore
+    handleLoadMore: feedHandleLoadMore,
+    loadPagesUpTo: feedLoadPagesUpTo
   } = useFeedLoader(async (fetchParams) => {
     const data = await reducer.fetchFriendPhotos({
       uuid,
@@ -75,7 +88,8 @@ const FriendDetail = () => {
     masonryRef,
     expandedItemIds,
     getExpandedHeight,
-    toggleExpand
+    toggleExpand,
+    expandPhoto
   } = usePhotoExpansion()
 
   const quickActionsRef = useRef(null)
@@ -112,6 +126,25 @@ const FriendDetail = () => {
   const handleLoadMore = useCallback(() => {
     feedHandleLoadMore(getFetchParams())
   }, [feedHandleLoadMore, getFetchParams])
+
+  // Opened from a friend-card thumbnail tap: page to that photo, then expand it inline.
+  const jumpLoadPagesUpTo = useCallback((pageIndex) => {
+    feedLoadPagesUpTo(getFetchParams(), pageIndex)
+  }, [feedLoadPagesUpTo, getFetchParams])
+
+  useJumpToPhoto({
+    targetPhotoId,
+    targetPhotoIndex,
+    photosList,
+    loading,
+    stopLoading,
+    pageNumber: feedPageNumber,
+    loadPagesUpTo: jumpLoadPagesUpTo,
+    loadMore: handleLoadMore,
+    expandPhoto,
+    onNotFound: () => showInfoToast('That photo is no longer available', { topOffset: toastTopOffset }),
+    onConsumed: () => router.setParams({ targetPhotoId: '', targetPhotoIndex: '' })
+  })
 
   const showHeaderMenu = () => {
     setMenuVisible(true)

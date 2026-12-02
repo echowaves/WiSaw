@@ -523,15 +523,20 @@ const WavesHub = () => {
       ]
     : []
 
-  const handleWavePress = (wave) => {
+  const handleWavePress = (wave, targetPhoto, targetPhotoIndex) => {
     console.log('handleWavePress:', { waveUuid: wave.waveUuid, waveName: wave.name, myRole: wave.myRole, isFrozen: wave.isFrozen })
     router.push({
+      // The uuid lives only in the path — repeating it in params makes expo-router warn and
+      // strip the segment.
       pathname: `/waves/${wave.waveUuid}`,
       params: {
-        waveUuid: wave.waveUuid,
         waveName: wave.name,
         myRole: wave.myRole || '',
-        isFrozen: wave.isFrozen ? '1' : '0'
+        isFrozen: wave.isFrozen ? '1' : '0',
+        // A thumb tap carries the photo through so the feed can expand it on arrival.
+        ...(targetPhoto?.id != null
+          ? { targetPhotoId: String(targetPhoto.id), targetPhotoIndex: String(targetPhotoIndex ?? 0) }
+          : {})
       }
     })
   }

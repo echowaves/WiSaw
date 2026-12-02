@@ -5,12 +5,6 @@ export default function FriendshipsLayout () {
   return (
     <Stack id='friendships' screenOptions={getDefaultScreenOptions()}>
       <Stack.Screen
-        name='name'
-        options={{
-          headerShown: false
-        }}
-      />
-      <Stack.Screen
         name='[friendUuid]'
         options={{
           title: 'Friend',
