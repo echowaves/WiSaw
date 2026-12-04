@@ -19,6 +19,16 @@ jest.mock('expo-video-thumbnails', () => ({ getThumbnailAsync: jest.fn() }))
 jest.mock('expo/fetch', () => ({ fetch: jest.fn() }))
 jest.mock('react-native', () => ({ Image: { getSize: jest.fn() } }))
 jest.mock('@apollo/client', () => ({ gql: (strings) => strings }))
+jest.mock('expo-crypto', () => ({
+  CryptoDigestAlgorithm: { SHA256: 'SHA-256' },
+  getRandomBytesAsync: jest.fn(async (n) => new Uint8Array(n)),
+  digest: jest.fn(async () => new ArrayBuffer(32))
+}))
+jest.mock('expo-secure-store', () => ({
+  getItemAsync: jest.fn(async () => null),
+  setItemAsync: jest.fn(),
+  deleteItemAsync: jest.fn()
+}))
 jest.mock('uuid', () => ({ v4: () => 'test-photo-id' }))
 jest.mock('../../../../consts', () => ({
   PENDING_UPLOADS_KEY: 'PENDING_UPLOADS',

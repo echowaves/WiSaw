@@ -7,6 +7,7 @@ import { gql } from '@apollo/client'
 import * as SecureStore from 'expo-secure-store'
 
 import * as CONST from '../../consts'
+import * as DEVICE from '../../utils/deviceCredential'
 
 // export const initialState = {
 //   uuid: null,
@@ -118,7 +119,10 @@ export async function resetSecret ({ topOffset }) {
   try {
     await Promise.all([
       SecureStore.deleteItemAsync(CONST.UUID_KEY),
-      SecureStore.deleteItemAsync(CONST.NICK_NAME_KEY)
+      SecureStore.deleteItemAsync(CONST.NICK_NAME_KEY),
+      // A new uuid means the backend must re-learn the device secret for the
+      // fresh identity — the registration flag tracks the old uuid registration.
+      SecureStore.deleteItemAsync(CONST.DEVICE_SECRET_REGISTERED_KEY)
     ])
     const uuid = await getUUID()
     await storeUUID(uuid)
@@ -167,6 +171,24 @@ export async function getUUID () {
     }
   }
   return uuid
+}
+
+// Device-bound capture credential: the 32-byte per-device secret behind the
+// capture-time HMAC signature. Minted here (never inside the upload step) and
+// stored beside the device uuid. Misses surface to the caller as toasts —
+// a failed ensure must not be swallowed silently.
+export async function ensureDeviceCredential () {
+  try {
+    return await DEVICE.ensureDeviceSecret()
+  } catch (err) {
+    console.error('ensureDeviceCredential failed', err)
+    showErrorToast('Device Credential Error', {
+      text2: 'Unable to prepare the device credential. Photos will not upload until it is restored.',
+      err,
+      visibilityTime: 4000
+    })
+    throw err
+  }
 }
 
 const storeNickName = async (nickName) => {

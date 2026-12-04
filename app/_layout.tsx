@@ -210,6 +210,15 @@ export default function RootLayout (): JSX.Element {
           hydrateGroupingAtom()
          ])
 
+        // Ensure the per-device capture credential (32-byte secret in
+        // SecureStore). Errors are toasted by the reducer itself; a failure
+        // here must not block app startup.
+        try {
+          await SecretReducer.ensureDeviceCredential()
+        } catch (credentialError) {
+          console.error('Device credential initialization failed:', credentialError)
+        }
+
         if (isCancelled) return
 
         // Set state with resolved values

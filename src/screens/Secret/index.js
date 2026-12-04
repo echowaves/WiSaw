@@ -165,6 +165,13 @@ const SecretScreen = () => {
     resetFields()
    }, [])
 
+   // Ensure the per-device capture credential (32-byte secret in SecureStore)
+   // when the Secret path initializes. Never mint inside the upload step; the
+   // reducer surfaces any failure as a toast.
+   useEffect(() => {
+     reducer.ensureDeviceCredential().catch(() => {})
+   }, [])
+
    // Check if user has seen privacy explainer
   useEffect(() => {
     const checkExplainer = async () => {

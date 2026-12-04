@@ -15,6 +15,7 @@ import { v4 as uuidv4 } from 'uuid'
 
 import * as CONST from '../../../consts'
 import isValidLocation from '../../../utils/isValidLocation'
+import * as DEVICE from '../../../utils/deviceCredential'
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
@@ -506,6 +507,16 @@ export const queueFileForUpload = async ({ cameraImgUrl, type, location, waveUui
     const photoId = uuidv4()
     console.log('[queueFileForUpload] Generated photoId:', photoId)
 
+    // Capture-time signing: the signed record is minted inside the queue-file
+    // flow (where the photo file exists), never later. The secret is read
+    // read-only here — minting is the app-start/Secret-init path's job, and a
+    // missing/corrupt secret aborts the enqueue instead of persisting an
+    // unverifiable queue entry.
+    const secret = await DEVICE.getStoredDeviceSecret()
+    if (!secret) {
+      throw new Error('Device credential unavailable — cannot sign the capture. Restart the app and try again.')
+    }
+
     // Copy the capture into the pending-uploads folder BEFORE persisting the
     // queue entry. The OS can evict camera temp files at any time (aggressively
     // on Android), so the pipeline must reference a durable path. The name is a
@@ -518,25 +529,47 @@ export const queueFileForUpload = async ({ cameraImgUrl, type, location, waveUui
     const stableOriginalFile = new FSFile(CONST.PENDING_UPLOADS_FOLDER, `${photoId}.src`)
     await new FSFile(cameraImgUrl).copy(stableOriginalFile, { overwrite: true })
 
-    // The queue entry keeps its historical localImageName shape (basename of
-    // the source URI, possibly extensionless on Android); the pipeline keys
-    // off photoId, not this name.
-    const localImageName = cameraImgUrl.substr(cameraImgUrl.lastIndexOf('/') + 1)
-    const localCacheKey = localImageName.split('.')[0]
+    try {
+      // Hash the durable bytes and sign the canonical record — nonce, capturedAt,
+      // photoHash, and hmac — with the device secret. The signed record rides
+      // through the offline queue unchanged and is what the upload presents.
+      const photoHash = await DEVICE.hashPhotoFile(stableOriginalFile.uri)
+      const nonce = uuidv4()
+      const capturedAt = Date.now()
+      const hmac = await DEVICE.signCaptureRecord(secret, { photoId, nonce, capturedAt, photoHash, type })
+      const captureRecord = { photoId, nonce, capturedAt, photoHash, hmac }
 
-    const image = {
-      photoId,
-      originalCameraUrl: stableOriginalFile.uri,
-      localImageName,
-      type,
-      location,
-      localCacheKey,
-      waveUuid
+      // The queue entry keeps its historical localImageName shape (basename of
+      // the source URI, possibly extensionless on Android); the pipeline keys
+      // off photoId, not this name.
+      const localImageName = cameraImgUrl.substr(cameraImgUrl.lastIndexOf('/') + 1)
+      const localCacheKey = localImageName.split('.')[0]
+
+      const image = {
+        photoId,
+        originalCameraUrl: stableOriginalFile.uri,
+        localImageName,
+        type,
+        location,
+        localCacheKey,
+        waveUuid,
+        captureRecord
+      }
+
+      console.log('[queueFileForUpload] Adding to queue:', image)
+      await addToQueue(image)
+      console.log('[queueFileForUpload] Added to queue successfully')
+    } catch (signError) {
+      // Never persist a partial entry: a failed signing/queueing must leave no
+      // unverifiable photo at a durable path. Best-effort delete, then rethrow
+      // so the caller surfaces the error and the capture can be retried.
+      try {
+        new FSFile(stableOriginalFile.uri).delete()
+      } catch (deleteError) {
+        console.warn('[queueFileForUpload] Could not delete stable copy after signing failure:', deleteError)
+      }
+      throw signError
     }
-
-    console.log('[queueFileForUpload] Adding to queue:', image)
-    await addToQueue(image)
-    console.log('[queueFileForUpload] Added to queue successfully')
   } catch (error) {
     // Rethow before addToQueue ran (or after it failed) so no entry with a
     // dead path is ever persisted. The caller (enqueueCapture → useCameraCapture)
@@ -669,13 +702,27 @@ export const uploadItem = async ({ item }) => {
   }
 }
 
-export const generatePhoto = async ({ photoId, uuid, lat, lon, video }) => {
+export const generatePhoto = async ({ photoId, uuid, lat, lon, video, captureRecord }) => {
   try {
     if (!photoId) {
       throw new Error('photoId is required for photo creation')
     }
     if (!uuid || typeof uuid !== 'string' || uuid.trim() === '') {
       throw new Error(`Invalid UUID provided: "${uuid}". UUID cannot be empty.`)
+    }
+    // Never fall back to the un-verifiable path: a record-less item must abort.
+    if (
+      !captureRecord ||
+      !captureRecord.photoId ||
+      !captureRecord.nonce ||
+      !captureRecord.capturedAt ||
+      !captureRecord.photoHash ||
+      !captureRecord.hmac
+    ) {
+      throw new Error('Missing signed capture record — refusing to create an unverifiable photo.')
+    }
+    if (captureRecord.photoId !== photoId) {
+      throw new Error(`Capture record photoId ${captureRecord.photoId} does not match queue item photoId ${photoId}.`)
     }
 
     const timeoutMs = 30_000
@@ -684,8 +731,28 @@ export const generatePhoto = async ({ photoId, uuid, lat, lon, video }) => {
       await withTimeout(
         CONST.gqlClient.mutate({
           mutation: gql`
-            mutation createPhoto($photoId: String!, $lat: Float!, $lon: Float!, $uuid: String!, $video: Boolean) {
-              createPhoto(photoId: $photoId, lat: $lat, lon: $lon, uuid: $uuid, video: $video) {
+            mutation createPhoto(
+              $photoId: String!
+              $lat: Float!
+              $lon: Float!
+              $uuid: String!
+              $video: Boolean
+              $captureNonce: String!
+              $captureCapturedAt: Float!
+              $capturePhotoHash: String!
+              $captureHmac: String!
+            ) {
+              createPhoto(
+                photoId: $photoId
+                lat: $lat
+                lon: $lon
+                uuid: $uuid
+                video: $video
+                captureNonce: $captureNonce
+                captureCapturedAt: $captureCapturedAt
+                capturePhotoHash: $capturePhotoHash
+                captureHmac: $captureHmac
+              ) {
                 active
                 commentsCount
                 watchersCount
@@ -705,7 +772,11 @@ export const generatePhoto = async ({ photoId, uuid, lat, lon, video }) => {
             uuid,
             lat,
             lon,
-            video
+            video,
+            captureNonce: captureRecord.nonce,
+            captureCapturedAt: captureRecord.capturedAt,
+            capturePhotoHash: captureRecord.photoHash,
+            captureHmac: captureRecord.hmac
           }
         }),
         timeoutMs,
@@ -811,13 +882,51 @@ export const processCompleteUpload = async ({ item, uuid, topOffset = 100, netAv
         return null
       }
 
+      // Validate the signed capture record before any network call: an item
+      // without a verifiable record must never fall back to the un-verifiable
+      // path. The item stays queued for the loop to classify/retry.
+      const captureRecord = processedItem.captureRecord
+      if (
+        !captureRecord ||
+        !captureRecord.photoId ||
+        !captureRecord.nonce ||
+        !captureRecord.capturedAt ||
+        !captureRecord.photoHash ||
+        !captureRecord.hmac ||
+        captureRecord.photoId !== photoId
+      ) {
+        console.error('[upload] Missing or mismatched capture record; refusing to create photo:', processedItem.localImageName)
+        showErrorToast('Upload Error', {
+          text2: 'This photo was captured without a signed capture record and cannot be verified. It will be skipped — re-submit only photos taken after the upgrade.',
+          topOffset
+        })
+        // A record-less photo can never become verifiable — classify it
+        // unrecoverable like missing-file/invalid-location so the loop skips
+        // it instead of looping on queue[0] forever.
+        try {
+          await updateQueueItem(item, { ...processedItem, unrecoverable: true, unrecoverableReason: 'missing-capture-record' })
+        } catch (classifyError) {
+          console.warn('[upload] Could not mark item unrecoverable:', classifyError)
+        }
+        return null
+      }
+
       try {
+        // Register the device secret lazily, at the first upload of this
+        // device — one network call exactly when it is needed. The flag is
+        // cleared whenever the secret is re-minted (fresh trust anchor).
+        const registered = await DEVICE.ensureDeviceSecretRegistered(deviceUuid)
+        if (registered) {
+          console.log('[upload] Device secret registered with backend')
+        }
+
         photo = await generatePhoto({
           photoId,
           uuid: deviceUuid,
           lat: processedItem.location.coords.latitude,
           lon: processedItem.location.coords.longitude,
-          video: processedItem?.type === 'video'
+          video: processedItem?.type === 'video',
+          captureRecord
         })
 
         // Cache thumbnails
