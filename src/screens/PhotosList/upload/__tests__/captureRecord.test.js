@@ -330,9 +330,10 @@ describe('stale capture record (superseded device secret)', () => {
   it('classifies the item unrecoverable instead of retrying forever', async () => {
     const entry = await enqueue()
 
-    // Identity reset: a NEW secret is minted after this record was signed.
-    // The server will at most hold the new one, so this record can never
-    // verify — it must be skipped, not retried from queue[0].
+    // Secret re-mint (e.g. corrupt stored secret replaced at startup): a NEW
+    // secret is in place after this record was signed. The server will at
+    // most hold the new one, so this record can never verify — it must be
+    // skipped, not retried from queue[0].
     mockState['wisaw_device_secret'] = Buffer.alloc(32, 9).toString('base64')
 
     await expect(processCompleteUpload({ item: entry, uuid: 'device-uuid' })).resolves.toBeNull()

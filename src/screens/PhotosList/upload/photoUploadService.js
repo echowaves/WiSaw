@@ -728,8 +728,9 @@ export const generatePhoto = async ({ photoId, uuid, lat, lon, video, captureRec
     // Stale-record gate: the server will hold at most the CURRENT device
     // secret, so a record that fails to verify against it can never be
     // accepted — present it anyway and the queue retries forever behind an
-    // item that cannot succeed (e.g. queued before an identity reset). The
-    // caller classifies this as unrecoverable. A missing/unreadable secret is
+    // item that cannot succeed (e.g. queued before a corrupt-store re-mint;
+    // identity resets keep the secret and are NOT staleness). The caller
+    // classifies this as unrecoverable. A missing/unreadable secret is
     // NOT staleness: that error stays untagged so the item stays queued.
     const currentSecret = await DEVICE.getStoredDeviceSecret()
     if (!currentSecret) {
