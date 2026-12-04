@@ -267,19 +267,29 @@ describe('local artifact cleanup includes the stable original (2.2)', () => {
 })
 
 describe('video staging recovery', () => {
+  // The upload path verifies the record against the device secret before
+  // presenting it, so these fixtures must carry a real signature — sign once
+  // with the same fields the stub used.
+  let signedVideoRecord
+  beforeAll(async () => {
+    const DEVICE = require('../../../../utils/deviceCredential')
+    const base = {
+      photoId: 'fixed-photo-id',
+      nonce: 'nonce-fixed-photo-id',
+      capturedAt: 1733000000000,
+      photoHash: 'photo-hash-fixed',
+      type: 'video'
+    }
+    signedVideoRecord = { ...base, hmac: await DEVICE.signCaptureRecord(TEST_SECRET, base) }
+  })
+
   const makeVideoItem = (overrides = {}) => ({
     photoId: 'fixed-photo-id',
     localImageName: 'capture.mov',
     originalCameraUrl: 'file:///docs/pendingUploads/fixed-photo-id.src',
     type: 'video',
     location: { coords: { latitude: 40.7, longitude: -74.0 } },
-    captureRecord: {
-      photoId: 'fixed-photo-id',
-      nonce: 'nonce-fixed-photo-id',
-      capturedAt: 1733000000000,
-      photoHash: 'photo-hash-fixed',
-      hmac: 'hmac-fixed'
-    },
+    captureRecord: signedVideoRecord,
     ...overrides
   })
 

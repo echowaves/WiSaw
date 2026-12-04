@@ -325,3 +325,38 @@ describe('server rejection leaves the item queued', () => {
     expect(mockState.queue.some((item) => item.photoId === entry.photoId)).toBe(true)
   })
 })
+
+describe('stale capture record (superseded device secret)', () => {
+  it('classifies the item unrecoverable instead of retrying forever', async () => {
+    const entry = await enqueue()
+
+    // Identity reset: a NEW secret is minted after this record was signed.
+    // The server will at most hold the new one, so this record can never
+    // verify — it must be skipped, not retried from queue[0].
+    mockState['wisaw_device_secret'] = Buffer.alloc(32, 9).toString('base64')
+
+    await expect(processCompleteUpload({ item: entry, uuid: 'device-uuid' })).resolves.toBeNull()
+
+    // The stale gate fires before the createPhoto mutation is ever sent.
+    expect(mockState.events.filter((e) => e.type === 'create-photo')).toHaveLength(0)
+
+    const replayed = (await getQueue()).find((i) => i.photoId === entry.photoId)
+    expect(replayed.unrecoverable).toBe(true)
+    expect(replayed.unrecoverableReason).toBe('stale-capture-record')
+  })
+
+  it('keeps the item queued when the secret is merely unreadable — not staleness', async () => {
+    const entry = await enqueue()
+
+    // A transient SecureStore failure must NOT be misread as a stale record;
+    // marking unrecoverable here would destroy a still-verifiable upload.
+    delete mockState['wisaw_device_secret']
+    mockState['wisaw_device_secret'] = null
+
+    await expect(processCompleteUpload({ item: entry, uuid: 'device-uuid' })).resolves.toBeNull()
+
+    const replayed = (await getQueue()).find((i) => i.photoId === entry.photoId)
+    expect(replayed).toBeDefined()
+    expect(replayed.unrecoverable).toBeUndefined()
+  })
+})
