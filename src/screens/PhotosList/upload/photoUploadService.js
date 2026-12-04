@@ -725,6 +725,32 @@ export const generatePhoto = async ({ photoId, uuid, lat, lon, video, captureRec
       throw new Error(`Capture record photoId ${captureRecord.photoId} does not match queue item photoId ${photoId}.`)
     }
 
+    // Stale-record gate: the server will hold at most the CURRENT device
+    // secret, so a record that fails to verify against it can never be
+    // accepted — present it anyway and the queue retries forever behind an
+    // item that cannot succeed (e.g. queued before an identity reset). The
+    // caller classifies this as unrecoverable. A missing/unreadable secret is
+    // NOT staleness: that error stays untagged so the item stays queued.
+    const currentSecret = await DEVICE.getStoredDeviceSecret()
+    if (!currentSecret) {
+      throw new Error('Device credential unavailable — cannot verify the capture record.')
+    }
+    // Rebuild the exact record signed at capture time: `type` is not stored on
+    // the queue entry, it is folded back from the video boolean — same
+    // derivation the backend uses.
+    const signedRecord = {
+      photoId: captureRecord.photoId,
+      nonce: captureRecord.nonce,
+      capturedAt: captureRecord.capturedAt,
+      photoHash: captureRecord.photoHash,
+      type: video ? 'video' : 'image'
+    }
+    if (!(await DEVICE.verifyCaptureRecord(currentSecret, signedRecord, captureRecord.hmac))) {
+      const staleError = new Error('Capture record was signed with a superseded device secret.')
+      staleError.code = 'STALE_CAPTURE_RECORD'
+      throw staleError
+    }
+
     const timeoutMs = 30_000
 
     const photo = (
@@ -957,6 +983,16 @@ export const processCompleteUpload = async ({ item, uuid, topOffset = 100, netAv
       } catch (photoGenError) {
         showErrorToast('Unable to create photo', { text2: photoGenError.message || `${photoGenError}`, err: photoGenError, visibilityTime: 4000, topOffset })
         console.error('Photo generation failed:', photoGenError)
+
+        // A record signed with a superseded secret can never verify — skip it
+        // like other unrecoverable items instead of looping on queue[0].
+        if (photoGenError?.code === 'STALE_CAPTURE_RECORD') {
+          try {
+            await updateQueueItem(item, { ...processedItem, unrecoverable: true, unrecoverableReason: 'stale-capture-record' })
+          } catch (classifyError) {
+            console.warn('[upload] Could not mark stale-record item unrecoverable:', classifyError)
+          }
+        }
 
         const errorMsg = `${photoGenError}`.toLowerCase()
         if (errorMsg.includes('timeout') || errorMsg.includes('network')) {
