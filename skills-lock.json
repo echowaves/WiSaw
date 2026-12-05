@@ -57,12 +57,6 @@
       "skillPath": "skills/method/bmad-agent-ux-designer/SKILL.md",
       "computedHash": "649d722baf5e55a32fa973534bd7c433e106a1977f14982f06952fb9bd247c6e"
     },
-    "bmad-architecture": {
-      "computedHash": "43c07e3c2a78f6bad60695a9cdc31bc06ace56bb4dc7a4c080cee38b0bcb20f0",
-      "skillPath": "skills/bmad-architecture/SKILL.md",
-      "source": "bmad-code-org/BMAD-METHOD",
-      "sourceType": "github"
-    },
     "bmad-brainstorming": {
       "source": "bmad-code-org/BMAD-METHOD",
       "commit": "c978bf8542c3f13f734dc70356266d40514c3a94",
@@ -140,24 +134,6 @@
       "skillPath": "skills/core-tools/bmad-party-mode/SKILL.md",
       "computedHash": "4d28c9f4c06bc9941c9b7cc473ae95fcebcaaf39ab3cbdbf464408b6a58d9315"
     },
-    "bmad-prd": {
-      "computedHash": "3ac36ad91e343dcf63a3149b4b16fa60893b41f47817dadb30d957e17b515208",
-      "skillPath": "skills/bmad-prd/SKILL.md",
-      "source": "bmad-code-org/BMAD-METHOD",
-      "sourceType": "github"
-    },
-    "bmad-prfaq": {
-      "computedHash": "1fa1828d51dd4a2d14f4b24cf5727d61537c6c1f154a441b30e52c8cfbd0a25a",
-      "skillPath": "skills/bmad-prfaq/SKILL.md",
-      "source": "bmad-code-org/BMAD-METHOD",
-      "sourceType": "github"
-    },
-    "bmad-product-brief": {
-      "computedHash": "a651bf945ebbc9a2c30ef2177e3fd7cf2005981d1becfa2dbf48bee9b0f0bd0c",
-      "skillPath": "skills/bmad-product-brief/SKILL.md",
-      "source": "bmad-code-org/BMAD-METHOD",
-      "sourceType": "github"
-    },
     "bmad-project-context": {
       "source": "bmad-code-org/BMAD-METHOD",
       "commit": "c978bf8542c3f13f734dc70356266d40514c3a94",
@@ -199,12 +175,6 @@
       "sourceType": "github",
       "skillPath": "skills/toolsmith/bmad-toolsmith/SKILL.md",
       "computedHash": "157866c3c9fae9991d0ec7145075b5ffaa94d4bcf05a7b899171057df8ea6e85"
-    },
-    "bmad-ux": {
-      "computedHash": "960c27bec8ba80f075d7ccaaaf556ea87576ad7b2282c355c3fd17fe04c16604",
-      "skillPath": "skills/bmad-ux/SKILL.md",
-      "source": "bmad-code-org/BMAD-METHOD",
-      "sourceType": "github"
     },
     "bmad-walkthrough": {
       "source": "bmad-code-org/BMAD-METHOD",
