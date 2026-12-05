@@ -195,7 +195,33 @@ describe('ensureDeviceSecretRegistered', () => {
     await expect(ensureDeviceSecretRegistered('device-uuid')).resolves.toBe(true)
     await expect(ensureDeviceSecretRegistered('device-uuid')).resolves.toBe(false)
     expect(calls).toBe(1)
-    expect(mockStore['wisaw_device_secret_registered']).toBe(await secretFingerprint(Buffer.alloc(32, 7).toString('base64')))
+    // The flag names the pair, not the secret alone.
+    const fingerprint = await secretFingerprint(Buffer.alloc(32, 7).toString('base64'))
+    expect(mockStore['wisaw_device_secret_registered']).toBe(`device-uuid:${fingerprint}`)
+  })
+
+  it('re-registers when the uuid changes but the secret does not', async () => {
+    mockStore['wisaw_device_secret'] = Buffer.alloc(32, 7).toString('base64')
+    let calls = 0
+    mutableGql().mutate.mockImplementation(async () => { calls += 1; return { data: { registerDeviceSecret: { uuid: 'u1' } } } })
+
+    await expect(ensureDeviceSecretRegistered('device-uuid')).resolves.toBe(true)
+    // Identity reset keeps the secret and replaces the uuid. A flag keyed only
+    // on the secret would keep matching and the new uuid would never register.
+    await expect(ensureDeviceSecretRegistered('a-fresh-uuid')).resolves.toBe(true)
+    expect(calls).toBe(2)
+  })
+
+  it('re-registers once over a flag written before the uuid was bound in', async () => {
+    mockStore['wisaw_device_secret'] = Buffer.alloc(32, 7).toString('base64')
+    mockStore['wisaw_device_secret_registered'] = await secretFingerprint(Buffer.alloc(32, 7).toString('base64'))
+    let calls = 0
+    mutableGql().mutate.mockImplementation(async () => { calls += 1; return { data: { registerDeviceSecret: { uuid: 'u1' } } } })
+
+    await expect(ensureDeviceSecretRegistered('device-uuid')).resolves.toBe(true)
+    expect(calls).toBe(1)
+    await expect(ensureDeviceSecretRegistered('device-uuid')).resolves.toBe(false)
+    expect(calls).toBe(1)
   })
 
   it('aborts when the secret is unavailable (never mints in the upload step)', async () => {

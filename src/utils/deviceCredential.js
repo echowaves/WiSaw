@@ -219,6 +219,23 @@ export async function ensureDeviceSecret () {
   return secret
 }
 
+// Forget that this device believes it is registered, so the next upload
+// re-registers. The flag is the ONLY thing that suppresses re-registration:
+// while it matches the stored secret, a device whose anchor row is gone behind
+// the API (a rolled-back DeviceSecrets migration, an overwritten anchor) can
+// never recover on its own and its item retries at the head of the queue
+// forever. Deliberately one-directional — deleting the flag can only cause a
+// re-register, which upserts.
+export async function clearDeviceSecretRegistration () {
+  try {
+    await SecureStore.deleteItemAsync(CONST.DEVICE_SECRET_REGISTERED_KEY)
+    return true
+  } catch (error) {
+    console.error('[deviceCredential] failed to clear the registration flag', error)
+    return false
+  }
+}
+
 // SHA-256 (base64) of the photo file at `uri` — recorded for forensics. The
 // backend cannot re-verify it (it has no bytes); the hmac + nonce are the
 // actual verification path.
@@ -233,6 +250,15 @@ export async function hashPhotoFile (uri) {
 // a SecureStore flag; throws when the secret is unavailable so the caller
 // aborts the photo creation rather than minting the secret inside the upload.
 // ---------------------------------------------------------------------------
+
+// The flag names the PAIR it suppresses re-registration for, never the secret
+// alone. Identity reset keeps the secret and replaces the uuid, and a flag
+// keyed only on the secret would keep matching after that: the new uuid would
+// never register, and every upload would be refused as unregistered. Binding
+// the uuid in makes that state unreachable — the same trick the fingerprint
+// already uses for a re-minted secret.
+const registrationMarker = (uuid, fingerprint) => `${uuid}:${fingerprint}`
+
 export async function ensureDeviceSecretRegistered (uuid) {
   if (!uuid || typeof uuid !== 'string' || uuid.trim() === '') {
     throw new Error('Cannot register device secret: missing uuid')
@@ -248,7 +274,10 @@ export async function ensureDeviceSecretRegistered (uuid) {
   } catch {
     registered = null
   }
-  if (registered && registered === await secretFingerprint(secret)) {
+  const fingerprint = await secretFingerprint(secret)
+  // A flag written before the uuid was bound in holds a bare fingerprint; it
+  // mismatches here and costs exactly one re-registration, which upserts.
+  if (registered === registrationMarker(uuid, fingerprint)) {
     return false
   }
 
@@ -263,6 +292,9 @@ export async function ensureDeviceSecretRegistered (uuid) {
     variables: { uuid, secret }
   })
 
-  await SecureStore.setItemAsync(CONST.DEVICE_SECRET_REGISTERED_KEY, await secretFingerprint(secret))
+  await SecureStore.setItemAsync(
+    CONST.DEVICE_SECRET_REGISTERED_KEY,
+    registrationMarker(uuid, fingerprint)
+  )
   return true
 }
