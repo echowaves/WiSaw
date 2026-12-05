@@ -23,23 +23,23 @@ Five entry points, in reading order:
 
 TBD in session.
 
-## Block 4 — Slice: capture-time signing at enqueue 🔄 in progress
+## Block 4 — Slice: capture-time signing at enqueue ✅
 
 TBD in session.
 
-## Block 5 — Slice: upload presentation ☐ unvisited
+## Block 5 — Slice: upload presentation ✅ (changed during review — F7 fix, commit 641ae1df)
 
 TBD in session.
 
-## Block 6 — Slice: queue validation & legacy items ☐ unvisited
+## Block 6 — Slice: queue validation & legacy items ✅
 
 TBD in session.
 
-## Block 7 — Slice: credential lifecycle (startup, reset) ☐ unvisited
+## Block 7 — Slice: credential lifecycle (startup, reset) ✅
 
 TBD in session.
 
-## Block 8 — Periphery ☐ unvisited
+## Block 8 — Periphery ✅ (changed during review — N1/N2, commit eedb9a79)
 
 TBD in session.
 
