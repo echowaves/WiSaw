@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 # /// script
 # requires-python = ">=3.11"
+# dependencies = ["pyyaml>=6.0.2,<7"]
 # ///
 """Release version stamper for module repositories.
 
 Writes a human-supplied SemVer version into every module record: the
-`version` line inside the `[bmod]` table of each skills/*/bmod.toml that has
-one. Member skills carry no version and are not written. Each module
+`version` line inside the `[bmod]` table of each bmod.toml under skills/ that
+has one, a module grouped in its own folder included. Member skills carry no version and are not written. Each module
 repository's release runbook uses it to stamp releases and the next
 placeholder on `dev`.
 
@@ -23,8 +24,8 @@ After writing, the script re-reads every file and fails naming the offending
 path if anything is off.
 
 Usage:
-  uv run --python 3.11 skills/bmad/scripts/stamp_release.py 1.2.0 [--project-root <path>]
-  uv run --python 3.11 skills/bmad/scripts/stamp_release.py --check [--project-root <path>]
+  uv run --python 3.11 skills/core-tools/bmad/scripts/stamp_release.py 1.2.0 [--project-root <path>]
+  uv run --python 3.11 skills/core-tools/bmad/scripts/stamp_release.py --check [--project-root <path>]
 """
 
 from __future__ import annotations
@@ -72,7 +73,7 @@ def collect_records(project_root: Path) -> list[Path]:
 
 def read_toml(path: Path, rel: str) -> tuple[str, dict[str, object]]:
     try:
-        text = path.read_bytes().decode("utf-8")
+        text = path.read_bytes().decode("utf-8-sig")
         return text, tomllib.loads(text)
     except (OSError, UnicodeError, tomllib.TOMLDecodeError) as error:
         raise StampError(f"{rel}: cannot read bmod file: {error}") from error
@@ -138,6 +139,6 @@ def main(argv: list[str] | None = None) -> int:
 if __name__ == "__main__":
     if sys.platform == "win32":
         # Piped output on Windows defaults to a legacy code page, not UTF-8.
-        sys.stdout.reconfigure(encoding="utf-8")
-        sys.stderr.reconfigure(encoding="utf-8")
+        sys.stdout.reconfigure(encoding="utf-8", errors=getattr(sys.stdout, "errors", None) or "strict")
+        sys.stderr.reconfigure(encoding="utf-8", errors=getattr(sys.stderr, "errors", None) or "strict")
     sys.exit(main())

@@ -1,10 +1,9 @@
 {
   "skills": {
     "bmad": {
-      "computedHash": "1a09e9a3f64f1ba39f0a20c3943bdbf6f4c9d05b44305e4e1a18b15c27432d8c",
-      "skillPath": "skills/bmad/SKILL.md",
-      "source": "bmad-code-org/BMAD-METHOD",
-      "sourceType": "github"
+      "computedHash": "0ff11826128c5501f7fb17afbefd142b4c306d172f5a05f004b99d82476b5e64",
+      "source": "../../../../../var/folders/gq/zxnwqjwd75d_2rhgbzzc_0n00000gn/T/BMAD-METHOD-check",
+      "sourceType": "local"
     },
     "bmad-advanced-elicitation": {
       "computedHash": "a10d26d367f67f126f057b29a7df994bb5979a8cbffb9ebe75c680056c3bff4c",
