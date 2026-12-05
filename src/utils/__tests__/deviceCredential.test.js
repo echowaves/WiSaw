@@ -37,7 +37,7 @@ jest.mock('expo-file-system', () => ({
   Paths: { document: 'file:///docs' }
 }))
 
-jest.mock('../consts', () => ({
+jest.mock('../../consts', () => ({
   DEVICE_SECRET_KEY: 'wisaw_device_secret',
   DEVICE_SECRET_REGISTERED_KEY: 'wisaw_device_secret_registered',
   gqlClient: { query: jest.fn(), mutate: jest.fn() }
@@ -55,10 +55,10 @@ const {
   hashPhotoFile,
   ensureDeviceSecretRegistered,
   secretFingerprint
-} = require('./deviceCredential')
+} = require('../deviceCredential')
 beforeEach(() => {
   for (const key of Object.keys(mockStore)) delete mockStore[key]
-  const gqlClient = require('../consts').gqlClient
+  const gqlClient = require('../../consts').gqlClient
   gqlClient.mutate.mockReset()
 })
 
@@ -185,7 +185,7 @@ describe('hashPhotoFile', () => {
 })
 
 describe('ensureDeviceSecretRegistered', () => {
-  const mutableGql = () => require('../consts').gqlClient
+  const mutableGql = () => require('../../consts').gqlClient
 
   it('registers once per device and is skipped on repeat calls', async () => {
     mockStore['wisaw_device_secret'] = Buffer.alloc(32, 7).toString('base64')
@@ -207,7 +207,7 @@ describe('ensureDeviceSecretRegistered', () => {
 describe('ensureDeviceSecretRegistered error path', () => {
   it('leaves the flag unset when the mutation fails', async () => {
     mockStore['wisaw_device_secret'] = Buffer.alloc(32, 7).toString('base64')
-    require('../consts').gqlClient.mutate.mockImplementation(async () => { throw new Error('backend rejects') })
+    require('../../consts').gqlClient.mutate.mockImplementation(async () => { throw new Error('backend rejects') })
     await expect(ensureDeviceSecretRegistered('device-uuid')).rejects.toThrow('backend rejects')
     expect(mockStore['wisaw_device_secret_registered']).toBeUndefined()
   })
