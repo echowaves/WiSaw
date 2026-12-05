@@ -14,16 +14,21 @@ runs an eval records in this skill's customization (`[workflow.harness]`):
   home_files  files or folders under the host home brought into the fresh HOME at the same
               path, so a CLI logged in through a file or keychain stays logged in.
 
-The runners read them through the project's customization resolver, or from `--harness <json>`
-for a project without BMad. A run happens in a clean room: a temporary folder outside the
+Further harnesses, one per tool or model, are named tables under `[workflow.harnesses.<name>]`
+with the same keys; `--harness-name <name>` picks one, and repeated runs the command once per
+name. The runners read them through the project's customization resolver, or from
+`--harness <json>` for a project without BMad. A run happens in a clean room: a temporary folder outside the
 project holding the workspace and the fresh HOME, so the project's instruction files and
 installed skills are not ancestors of the run. The workspace is copied back afterwards.
 """
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
+import queue
 import re
 import shutil
 import subprocess
@@ -36,10 +41,16 @@ from pathlib import Path
 
 SKILL_ROOT = Path(__file__).resolve().parents[1]
 HARNESS_KEY = "workflow.harness"
+HARNESSES_KEY = "workflow.harnesses"
 DEFAULT_SKILL_DIR = ".agents/skills"
 SAFE_NAME_RE = re.compile(r"[^A-Za-z0-9._-]+")
+PLACEHOLDER_RE = re.compile(r"\{(?:prompt|query|cwd)\}")
 # A subprocess on Windows cannot start without these; nothing else crosses uninvited.
 PLATFORM_ENV = ("SYSTEMROOT", "COMSPEC", "PATHEXT", "TEMP", "TMP") if sys.platform == "win32" else ()
+
+
+# A skill's eval output folder; never staged into a clean room, never committed.
+RESULTS_DIR = ".eval-results"
 
 
 def utc_now_iso() -> str:
@@ -48,25 +59,341 @@ def utc_now_iso() -> str:
 
 def write_json(path: Path, data: object) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8", newline="\n")
 
 
 def read_json(path: Path) -> object:
-    return json.loads(path.read_text(encoding="utf-8"))
+    return json.loads(path.read_text(encoding="utf-8-sig"))
+
+
+def _safe_exists(path: Path) -> bool:
+    try:
+        return path.exists()
+    except OSError:
+        return False
+
+
+def _safe_is_dir(path: Path) -> bool:
+    try:
+        return path.is_dir()
+    except OSError:
+        return False
+
+
+def _safe_is_file(path: Path) -> bool:
+    try:
+        return path.is_file()
+    except OSError:
+        return False
+
+
+def _safe_resolve(path: Path) -> Path | None:
+    try:
+        return path.resolve()
+    except OSError:
+        return None
+
+
+def _first_nonempty_line(path: Path) -> str | None:
+    try:
+        text = path.read_text(encoding="utf-8-sig")
+    except (OSError, UnicodeError):
+        return None
+    return next((line.strip() for line in text.splitlines() if line.strip()), "")
+
+
+def _find_worktree_roots(start: Path) -> tuple[Path, Path] | None:
+    current = _safe_resolve(start)
+    if current is None:
+        return None
+    if _safe_is_file(current):
+        current = current.parent
+    for candidate in (current, *current.parents):
+        git_entry = candidate / ".git"
+        if _safe_is_dir(git_entry):
+            return None
+        if not _safe_is_file(git_entry):
+            continue
+        first_line = _first_nonempty_line(git_entry)
+        if not first_line or not first_line.startswith("gitdir:"):
+            continue
+        raw_gitdir = first_line[len("gitdir:") :].strip()
+        if not raw_gitdir:
+            continue
+        gitdir_candidate = Path(raw_gitdir)
+        if not gitdir_candidate.is_absolute():
+            gitdir_candidate = candidate / gitdir_candidate
+        gitdir = _safe_resolve(gitdir_candidate)
+        if gitdir is None:
+            continue
+        commondir_file = gitdir / "commondir"
+        if not _safe_is_file(commondir_file):
+            continue
+        raw_common = _first_nonempty_line(commondir_file)
+        if not raw_common:
+            continue
+        common_candidate = Path(raw_common)
+        if not common_candidate.is_absolute():
+            common_candidate = gitdir / common_candidate
+        common = _safe_resolve(common_candidate)
+        if common is None or not _safe_is_dir(common):
+            continue
+        return candidate, common.parent
+    return None
+
+
+def _find_worktree_main_root(start: Path) -> Path | None:
+    roots = _find_worktree_roots(start)
+    return roots[1] if roots is not None else None
 
 
 def find_project_root(start: Path) -> Path | None:
-    """Nearest ancestor holding `_bmad/`, else the nearest holding `.git`."""
-    git_root = None
-    current = start.resolve()
-    while True:
-        if (current / "_bmad").is_dir():
-            return current
-        if git_root is None and (current / ".git").exists():
-            git_root = current
-        if current.parent == current:
-            return git_root
+    """Nearest ancestor holding `_bmad/` (bounded at a linked worktree root), else nearest `.git`."""
+    current = _safe_resolve(start)
+    if current is None:
+        return None
+    if _safe_is_file(current):
         current = current.parent
+    wt_roots = _find_worktree_roots(current)
+    wt_root = wt_roots[0] if wt_roots is not None else None
+    git_root: Path | None = None
+    for candidate in (current, *current.parents):
+        if _safe_is_dir(candidate / "_bmad"):
+            return candidate
+        if git_root is None and _safe_exists(candidate / ".git"):
+            git_root = candidate
+        if wt_root is not None and candidate == wt_root:
+            break
+    return git_root
+
+
+def _logical_git_config_lines(text: str) -> list[str]:
+    """Join backslash-continued git-config lines while keeping `#`/`;` comments unjoined."""
+    logical: list[str] = []
+    pending: list[str] = []
+    in_quotes = False
+    for raw_line in text.splitlines():
+        line = raw_line[:-1] if raw_line.endswith("\r") else raw_line
+        in_comment = False
+        escaped_eol = False
+        i = 0
+        n = len(line)
+        while i < n:
+            ch = line[i]
+            if in_quotes:
+                if ch == "\\":
+                    if i + 1 < n:
+                        i += 2
+                        continue
+                    escaped_eol = True
+                    break
+                if ch == '"':
+                    in_quotes = False
+                i += 1
+                continue
+            if ch in ("#", ";"):
+                in_comment = True
+                break
+            if ch == '"':
+                in_quotes = True
+                i += 1
+                continue
+            if ch == "\\":
+                if i + 1 < n:
+                    i += 2
+                    continue
+                escaped_eol = True
+                break
+            i += 1
+        if escaped_eol and not in_comment:
+            pending.append(line[:-1])
+            continue
+        pending.append(line)
+        logical.append("".join(pending))
+        pending.clear()
+        in_quotes = False
+    if pending:
+        logical.append("".join(pending))
+    return logical
+
+
+def _strip_git_config_inline_comment_and_unquote(raw: str) -> str:
+    """Decode a git-config value, preserving quoted spaces and escapes in/outside quotes."""
+    out: list[str] = []
+    escapes = {"n": "\n", "t": "\t", "b": "\b"}
+    in_quotes = False
+    seen_content = False
+    last_significant = 0
+    i = 0
+    n = len(raw)
+    while i < n:
+        ch = raw[i]
+        if in_quotes:
+            if ch == "\\" and i + 1 < n:
+                nxt = raw[i + 1]
+                out.append(escapes.get(nxt, nxt))
+                i += 2
+            elif ch == '"':
+                in_quotes = False
+                i += 1
+            else:
+                out.append(ch)
+                i += 1
+            seen_content = True
+            last_significant = len(out)
+            continue
+        if ch in ("#", ";"):
+            break
+        if ch == '"':
+            in_quotes = True
+            seen_content = True
+            i += 1
+            continue
+        if ch == "\\" and i + 1 < n:
+            nxt = raw[i + 1]
+            out.append(escapes.get(nxt, nxt))
+            seen_content = True
+            last_significant = len(out)
+            i += 2
+            continue
+        if ch in (" ", "\t"):
+            if seen_content:
+                out.append(ch)
+            i += 1
+            continue
+        out.append(ch)
+        seen_content = True
+        last_significant = len(out)
+        i += 1
+    return "".join(out[:last_significant])
+
+
+def _read_raw_git_config_bmad_workspace(config_path: Path) -> str | None:
+    if not _safe_is_file(config_path):
+        return None
+    try:
+        text = config_path.read_text(encoding="utf-8-sig")
+    except (OSError, UnicodeError):
+        return None
+    in_bmad = False
+    found: str | None = None
+    for raw_line in _logical_git_config_lines(text):
+        stripped = raw_line.strip()
+        if not stripped or stripped[0] in ("#", ";"):
+            continue
+        if stripped.startswith("["):
+            end = stripped.find("]")
+            if end == -1:
+                in_bmad = False
+                continue
+            in_bmad = stripped[1:end].strip().lower() == "bmad"
+            remainder = stripped[end + 1 :].strip()
+            if not remainder or remainder[0] in ("#", ";"):
+                continue
+            stripped = remainder
+        if not in_bmad:
+            continue
+        if "=" in stripped:
+            key_part, val_part = stripped.split("=", 1)
+            if key_part.strip().lower() != "workspace":
+                continue
+            found = _strip_git_config_inline_comment_and_unquote(val_part)
+            continue
+        bare_key = stripped.split("#", 1)[0].split(";", 1)[0].strip().lower()
+        if bare_key == "workspace":
+            found = ""
+    return found
+
+
+def _find_git_common_dir(start: Path) -> tuple[Path, Path] | None:
+    current = _safe_resolve(start)
+    if current is None:
+        return None
+    if _safe_is_file(current):
+        current = current.parent
+    for candidate in (current, *current.parents):
+        git_entry = candidate / ".git"
+        if _safe_is_dir(git_entry):
+            resolved_git = _safe_resolve(git_entry)
+            return (candidate, resolved_git) if resolved_git is not None else None
+        if not _safe_is_file(git_entry):
+            continue
+        first_line = _first_nonempty_line(git_entry)
+        if not first_line or not first_line.startswith("gitdir:"):
+            continue
+        raw_gitdir = first_line[len("gitdir:") :].strip()
+        if not raw_gitdir:
+            continue
+        gitdir_candidate = Path(raw_gitdir)
+        if not gitdir_candidate.is_absolute():
+            gitdir_candidate = candidate / gitdir_candidate
+        gitdir = _safe_resolve(gitdir_candidate)
+        if gitdir is None:
+            continue
+        commondir_file = gitdir / "commondir"
+        if _safe_is_file(commondir_file):
+            raw_common = _first_nonempty_line(commondir_file)
+            if not raw_common:
+                continue
+            common_candidate = Path(raw_common)
+            if not common_candidate.is_absolute():
+                common_candidate = gitdir / common_candidate
+            common = _safe_resolve(common_candidate)
+            if common is not None and _safe_is_dir(common):
+                return candidate, common
+            continue
+        if _read_raw_git_config_bmad_workspace(gitdir / "config") is not None:
+            return candidate, gitdir
+    return None
+
+
+def _find_linked_workspace_root(start: Path) -> Path | None:
+    git_info = _find_git_common_dir(start)
+    if git_info is None:
+        return None
+    _repo_root, common_git_dir = git_info
+    raw = _read_raw_git_config_bmad_workspace(common_git_dir / "config")
+    if not raw or "\x00" in raw or "\n" in raw or "\r" in raw:
+        return None
+    candidate = Path(raw)
+    if not candidate.is_absolute():
+        candidate = common_git_dir.parent / candidate
+    resolved = _safe_resolve(candidate)
+    if resolved is None or not _safe_is_dir(resolved):
+        return None
+    if resolved.name == "_bmad":
+        ws_root = resolved.parent
+        bmad_dir = resolved
+    else:
+        ws_root = resolved
+        bmad_dir = ws_root / "_bmad"
+    if not _safe_is_dir(bmad_dir):
+        return None
+    return _safe_resolve(ws_root) or ws_root
+
+
+def find_bmad_root(start: Path) -> Path | None:
+    """Nearest ancestor holding `_bmad/`, walking linked-worktree `commondir` or `bmad.workspace` when absent."""
+    current = _safe_resolve(start)
+    if current is None:
+        return None
+    if _safe_is_file(current):
+        current = current.parent
+    for candidate in (current, *current.parents):
+        if _safe_is_dir(candidate / "_bmad"):
+            return candidate
+    roots = _find_worktree_roots(current)
+    if roots is not None:
+        wt_root, main_root = roots
+        try:
+            rel_sub = current.relative_to(wt_root)
+        except ValueError:
+            rel_sub = Path()
+        search_start = (main_root / rel_sub) if rel_sub.parts else main_root
+        for candidate in (search_start, *search_start.parents):
+            if _safe_is_dir(candidate / "_bmad"):
+                return candidate
+    return _find_linked_workspace_root(current)
 
 
 # --- harness -----------------------------------------------------------------
@@ -90,9 +417,12 @@ def validate_harness(harness: object) -> dict:
     return harness
 
 
-def resolve_harness(project_root: Path | None, explicit: Path | None) -> tuple[dict | None, str]:
+def resolve_harness(
+    project_root: Path | None, explicit: Path | None, name: str | None = None
+) -> tuple[dict | None, str]:
     """The harness table and where it came from; (None, why) when there is none.
 
+    With a name, the table is `[workflow.harnesses.<name>]`; a name not recorded is a ValueError.
     The runner never reads the override files itself: the project's resolver merges the layers.
     """
     if explicit is not None:
@@ -101,24 +431,77 @@ def resolve_harness(project_root: Path | None, explicit: Path | None) -> tuple[d
         return validate_harness(read_json(explicit)), str(explicit)
     if project_root is None:
         return None, "no project root"
-    resolver = project_root / "_bmad" / "scripts" / "resolve_customization.py"
-    if not resolver.is_file():
+    bmad_root = project_root
+    resolver = bmad_root / "_bmad" / "scripts" / "resolve_customization.py"
+    if not _safe_is_file(resolver):
+        fallback_root = find_bmad_root(project_root)
+        if fallback_root is not None:
+            candidate = fallback_root / "_bmad" / "scripts" / "resolve_customization.py"
+            if _safe_is_file(candidate):
+                bmad_root = fallback_root
+                resolver = candidate
+    if not _safe_is_file(resolver):
         return None, "BMad is not set up in this project; pass --harness"
-    argv = [sys.executable, str(resolver), "--skill", str(SKILL_ROOT), "--project-root", str(project_root)]
-    proc = subprocess.run([*argv, "--key", HARNESS_KEY], capture_output=True, text=True)
+    key = HARNESSES_KEY if name else HARNESS_KEY
+    argv = [sys.executable, str(resolver), "--skill", str(SKILL_ROOT), "--project-root", str(bmad_root)]
+    proc = subprocess.run([*argv, "--key", key], capture_output=True, text=True, encoding="utf-8")
     if proc.returncode != 0:
         return None, f"customization resolver failed: {proc.stderr.strip()[-300:]}"
-    harness = json.loads(proc.stdout or "{}").get(HARNESS_KEY)
-    if not isinstance(harness, dict) or not harness.get("command"):
+    found = json.loads(proc.stdout or "{}").get(key)
+    if name:
+        named = found if isinstance(found, dict) else {}
+        if name not in named:
+            recorded = ", ".join(sorted(named)) or "none"
+            raise ValueError(f"no harness named {name!r} in bmad-eval's customization; recorded: {recorded}")
+        return validate_harness(named[name]), f"customization {HARNESSES_KEY}.{name}"
+    if not isinstance(found, dict) or not found.get("command"):
         return None, "no harness recorded in bmad-eval's customization"
-    return validate_harness(harness), f"customization {HARNESS_KEY}"
+    return validate_harness(found), f"customization {HARNESS_KEY}"
+
+
+def add_harness_args(p) -> None:
+    """The two ways a runner is told its harness: a JSON file, or recorded names."""
+    p.add_argument("--harness", type=Path, default=None, help="harness JSON for a project without BMad")
+    p.add_argument(
+        "--harness-name",
+        action="append",
+        default=[],
+        help="a harness recorded under [workflow.harnesses.<name>]; repeat to run once per name",
+    )
+
+
+def run_each_harness(main: Callable[[list[str]], int], argv: list[str], names: list[str]) -> int:
+    """Run a runner once per harness name and print one JSON object keyed by name.
+
+    Each run keeps its own run folder. The exit code is the worst of the runs.
+    """
+    rest, skip = [], False
+    for token in argv:
+        if skip:
+            skip = False
+        elif token == "--harness-name":
+            skip = True
+        elif not token.startswith("--harness-name="):
+            rest.append(token)
+    results, codes = {}, []
+    for name in dict.fromkeys(names):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            codes.append(main([*rest, "--harness-name", name]))
+        text = out.getvalue().strip()
+        try:
+            results[name] = json.loads(text) if text else None
+        except json.JSONDecodeError:
+            results[name] = text
+    print(json.dumps({"harnesses": results}, indent=2))
+    order = (0, 1, 3, 2)  # a usage error outranks a missing harness, which outranks a failed attempt
+    return max(codes, key=lambda c: order.index(c) if c in order else len(order))
 
 
 def build_argv(harness: Mapping, prompt: str, cwd: str) -> list[str]:
-    """The command with its placeholders filled."""
-    return [
-        str(t).replace("{prompt}", prompt).replace("{query}", prompt).replace("{cwd}", cwd) for t in harness["command"]
-    ]
+    """The command with its placeholders filled in one pass, so a prompt that mentions `{cwd}` reaches the CLI as written."""
+    values = {"{prompt}": prompt, "{query}": prompt, "{cwd}": cwd}
+    return [PLACEHOLDER_RE.sub(lambda m: values[m.group(0)], str(t)) for t in harness["command"]]
 
 
 def build_case_env(harness: Mapping | None, home_dir: Path, host_env: Mapping[str, str]) -> dict[str, str]:
@@ -195,13 +578,15 @@ def run_in_clean_room(
     status ("ok", "error", "timeout", "harness-missing"), return_code, elapsed_s, stdout, stderr.
     """
     case_dir.mkdir(parents=True, exist_ok=True)
-    (case_dir / "prompt.txt").write_text(prompt, encoding="utf-8")
+    (case_dir / "prompt.txt").write_text(prompt, encoding="utf-8", newline="\n")
     with tempfile.TemporaryDirectory(prefix="bmad-eval-", ignore_cleanup_errors=True) as tmp:
         room = Path(tmp)
         cwd = room / "cwd"
         cwd.mkdir()
         stage(cwd)
-        subprocess.run(["git", "init", "-q", str(cwd)], capture_output=True)
+        # Drop GIT_DIR and the rest: a git hook exports them, and git init would rewrite that repository's config.
+        git_env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        subprocess.run(["git", "init", "-q", str(cwd)], capture_output=True, env=git_env)
         env = build_case_env(harness, make_home(harness, room), os.environ)
         argv = build_argv(harness, prompt, str(cwd))
         status, return_code, stdout, stderr = "ok", 0, b"", b""
@@ -222,8 +607,8 @@ def run_in_clean_room(
         shutil.copytree(cwd, case_dir / "cwd", symlinks=True, ignore=shutil.ignore_patterns(".git"), dirs_exist_ok=True)
     stdout_text = stdout.decode("utf-8", errors="replace")
     stderr_text = stderr.decode("utf-8", errors="replace")
-    (case_dir / "transcript.jsonl").write_text(stdout_text, encoding="utf-8")
-    (case_dir / "stderr.txt").write_text(stderr_text, encoding="utf-8")
+    (case_dir / "transcript.jsonl").write_text(stdout_text, encoding="utf-8", newline="\n")
+    (case_dir / "stderr.txt").write_text(stderr_text, encoding="utf-8", newline="\n")
     return {
         "status": status,
         "return_code": return_code,
@@ -231,6 +616,201 @@ def run_in_clean_room(
         "stdout": stdout_text,
         "stderr": stderr_text,
     }
+
+
+def _git_clean_env() -> dict[str, str]:
+    # Drop GIT_DIR and host global/system git config so hooks/gpgsign cannot leak into baseline commits.
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env["GIT_CONFIG_GLOBAL"] = os.devnull
+    env["GIT_CONFIG_NOSYSTEM"] = "1"
+    return env
+
+
+def _git_cmd(cwd: Path, *args: str) -> list[str]:
+    return ["git", "-C", str(cwd), "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", *args]
+
+
+def _run_git(args: list[str], *, env: dict[str, str]) -> subprocess.CompletedProcess[bytes]:
+    proc = subprocess.run(args, capture_output=True, env=env)
+    if proc.returncode != 0:
+        msg = (
+            proc.stderr.decode("utf-8", errors="replace").strip()
+            or proc.stdout.decode("utf-8", errors="replace").strip()
+        )
+        raise RuntimeError(f"git command failed ({' '.join(args)}): {msg or f'exit {proc.returncode}'}")
+    return proc
+
+
+def _parse_git_status_z(raw: bytes) -> list[tuple[str, str]]:
+    """Parse `git status --porcelain -z` into `(xy, path)` entries."""
+    chunks = raw.split(b"\0")
+    entries: list[tuple[str, str]] = []
+    idx = 0
+    while idx < len(chunks):
+        chunk = chunks[idx]
+        idx += 1
+        if len(chunk) < 4:
+            continue
+        xy = chunk[:2].decode("ascii", errors="replace")
+        path_str = chunk[3:].decode("utf-8", errors="replace")
+        if "R" in xy or "C" in xy:
+            idx += 1
+        entries.append((xy, path_str))
+    return entries
+
+
+class CleanRoomPool:
+    """Pooled clean rooms for read-only evals: one warm HOME + cached staged cwd per (worker, sandbox)."""
+
+    def __init__(self, harness: Mapping, workers: int) -> None:
+        self._harness = harness
+        self._workers = max(1, workers)
+        self._tmp: tempfile.TemporaryDirectory | None = None
+        self._slots: queue.Queue[int] = queue.Queue()
+        self._homes: dict[int, Path] = {}
+        self._workspaces: dict[tuple[int, str], tuple[Path, str, frozenset[str]]] = {}
+        self._uv_cache: Path | None = None
+
+    def __enter__(self) -> CleanRoomPool:
+        self._tmp = tempfile.TemporaryDirectory(prefix="bmad-eval-pool-", ignore_cleanup_errors=True)
+        root = Path(self._tmp.name)
+        self._uv_cache = root / ".uv-cache"
+        self._uv_cache.mkdir(parents=True, exist_ok=True)
+        for slot in range(self._workers):
+            slot_root = root / f"slot-{slot}"
+            slot_root.mkdir(parents=True, exist_ok=True)
+            self._homes[slot] = make_home(self._harness, slot_root)
+            self._slots.put(slot)
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        if self._tmp is not None:
+            self._tmp.cleanup()
+            self._tmp = None
+
+    def _get_workspace(
+        self, slot: int, fingerprint: str, stage: Callable[[Path], None]
+    ) -> tuple[Path, str, frozenset[str]]:
+        key = (slot, fingerprint)
+        if key in self._workspaces:
+            return self._workspaces[key]
+        assert self._tmp is not None
+        cwd = Path(self._tmp.name) / f"ws-{slot}-{fingerprint[:12]}"
+        if cwd.exists():
+            shutil.rmtree(cwd, ignore_errors=True)
+        cwd.mkdir(parents=True, exist_ok=True)
+        stage(cwd)
+        g_env = _git_clean_env()
+        try:
+            _run_git(["git", "init", "-q", str(cwd)], env=g_env)
+            _run_git(_git_cmd(cwd, "config", "user.email", "eval@local"), env=g_env)
+            _run_git(_git_cmd(cwd, "config", "user.name", "Eval"), env=g_env)
+            _run_git(_git_cmd(cwd, "add", "-A"), env=g_env)
+            _run_git(_git_cmd(cwd, "commit", "-qm", "baseline", "--allow-empty"), env=g_env)
+            sha = _run_git(_git_cmd(cwd, "rev-parse", "HEAD"), env=g_env).stdout.decode("utf-8").strip()
+            st = _run_git(_git_cmd(cwd, "status", "--porcelain", "-uall", "-z", "--ignored"), env=g_env)
+            ignored = frozenset(p for xy, p in _parse_git_status_z(st.stdout) if xy == "!!")
+        except Exception:
+            shutil.rmtree(cwd, ignore_errors=True)
+            raise
+        info = (cwd, sha, ignored)
+        self._workspaces[key] = info
+        return info
+
+    def run(
+        self,
+        fingerprint: str,
+        case_dir: Path,
+        prompt: str,
+        timeout: int,
+        stage: Callable[[Path], None],
+    ) -> dict:
+        """Run one prompt in a leased warm clean room, asserting read-only state via `git status` and `HEAD`."""
+        case_dir.mkdir(parents=True, exist_ok=True)
+        (case_dir / "prompt.txt").write_text(prompt, encoding="utf-8", newline="\n")
+        slot = self._slots.get()
+        try:
+            cwd, baseline_sha, baseline_ignored = self._get_workspace(slot, fingerprint, stage)
+            env = build_case_env(self._harness, self._homes[slot], os.environ)
+            if self._uv_cache is not None:
+                env.setdefault("UV_CACHE_DIR", str(self._uv_cache))
+            argv = build_argv(self._harness, prompt, str(cwd))
+            status, return_code, stdout, stderr = "ok", 0, b"", b""
+            start = time.time()
+            try:
+                proc = subprocess.run(
+                    argv, capture_output=True, stdin=subprocess.DEVNULL, cwd=str(cwd), env=env, timeout=timeout
+                )
+                stdout, stderr, return_code = proc.stdout or b"", proc.stderr or b"", proc.returncode
+                if return_code != 0:
+                    status = "error"
+            except FileNotFoundError as e:
+                status, return_code, stderr = "harness-missing", -1, f"command not found: {e}".encode()
+            except subprocess.TimeoutExpired as e:
+                status, return_code = "timeout", -1
+                stdout, stderr = e.stdout or b"", (e.stderr or b"") + f"\nTIMEOUT after {timeout}s".encode()
+            elapsed = time.time() - start
+
+            g_env = _git_clean_env()
+            st = subprocess.run(
+                _git_cmd(cwd, "status", "--porcelain", "-uall", "-z", "--ignored"),
+                capture_output=True,
+                env=g_env,
+            )
+            head_proc = subprocess.run(_git_cmd(cwd, "rev-parse", "HEAD"), capture_output=True, env=g_env)
+            mutations: list[str] = []
+            if st.returncode != 0 or head_proc.returncode != 0:
+                self._workspaces.pop((slot, fingerprint), None)
+                shutil.rmtree(cwd, ignore_errors=True)
+                mutations = ["<git-check-failed>"]
+            else:
+                mutations = [
+                    path_str
+                    for xy, path_str in _parse_git_status_z(st.stdout)
+                    if not (xy == "!!" and path_str in baseline_ignored)
+                ]
+                head_sha = head_proc.stdout.decode("utf-8", errors="replace").strip()
+                head_drifted = head_sha != baseline_sha
+                if mutations or head_drifted:
+                    if head_drifted and "<git-head-moved>" not in mutations:
+                        mutations.append("<git-head-moved>")
+                    try:
+                        dest_cwd = case_dir / "cwd"
+                        for rel in mutations:
+                            if rel.startswith("<"):
+                                continue
+                            src = cwd / rel
+                            if src.is_file():
+                                target = contained(dest_cwd, rel)
+                                target.parent.mkdir(parents=True, exist_ok=True)
+                                shutil.copy2(src, target)
+                    finally:
+                        if baseline_ignored:
+                            self._workspaces.pop((slot, fingerprint), None)
+                            shutil.rmtree(cwd, ignore_errors=True)
+                        else:
+                            r1 = subprocess.run(
+                                _git_cmd(cwd, "reset", "--hard", baseline_sha), capture_output=True, env=g_env
+                            )
+                            r2 = subprocess.run(_git_cmd(cwd, "clean", "-fdx"), capture_output=True, env=g_env)
+                            if r1.returncode != 0 or r2.returncode != 0:
+                                self._workspaces.pop((slot, fingerprint), None)
+                                shutil.rmtree(cwd, ignore_errors=True)
+        finally:
+            self._slots.put(slot)
+
+        stdout_text = stdout.decode("utf-8", errors="replace")
+        stderr_text = stderr.decode("utf-8", errors="replace")
+        (case_dir / "transcript.jsonl").write_text(stdout_text, encoding="utf-8", newline="\n")
+        (case_dir / "stderr.txt").write_text(stderr_text, encoding="utf-8", newline="\n")
+        return {
+            "status": status,
+            "return_code": return_code,
+            "elapsed_s": round(elapsed, 3),
+            "stdout": stdout_text,
+            "stderr": stderr_text,
+            "workspace_mutations": mutations,
+        }
 
 
 def account_transcript(transcript_text: str) -> dict:
@@ -268,6 +848,20 @@ def account_transcript(transcript_text: str) -> dict:
                 if isinstance(item, dict) and item.get("type") == "tool_use":
                     name = item.get("name", "?")
                     tool_calls[name] = tool_calls.get(name, 0) + 1
+        elif evt.get("event") == "step_update" and isinstance(evt.get("step_update"), dict):
+            su = evt["step_update"]
+            step_type, state = su.get("step_type"), su.get("state")
+            if step_type == "agent_response" and state == "DONE":
+                total_steps += 1
+                usage = su.get("usage")
+                if isinstance(usage, dict):
+                    found_usage = True
+                    input_tokens += int(usage.get("input_tokens", 0) or 0)
+                    output_tokens += int(usage.get("output_tokens", 0) or 0)
+            elif step_type == "tool" and state == "DONE":
+                info = su.get("tool_info") if isinstance(su.get("tool_info"), dict) else {}
+                name = su.get("tool_name") or info.get("name") or "?"
+                tool_calls[str(name)] = tool_calls.get(str(name), 0) + 1
         elif isinstance(evt.get("usage"), dict):
             # A turn-level usage block is authoritative over the running sum.
             usage = evt["usage"]
@@ -303,8 +897,23 @@ def contained(root: Path, rel: str) -> Path:
     return target
 
 
+def results_dir_for(skill_path: Path) -> Path:
+    """The default output folder of a skill's runs, inside the skill."""
+    return skill_path / RESULTS_DIR
+
+
+def ensure_results_gitignore(results_dir: Path) -> None:
+    """Keep a `.eval-results/` folder out of git: it ignores itself, so a run never dirties `git status`."""
+    results_dir.mkdir(parents=True, exist_ok=True)
+    marker = results_dir / ".gitignore"
+    if not marker.exists():
+        marker.write_text("*\n", encoding="utf-8", newline="\n")
+
+
 def make_run_dir(output_dir: Path, label: str) -> tuple[str, Path]:
     """A new run folder. A second run in the same second gets a suffix, never the same folder."""
+    if output_dir.name == RESULTS_DIR:
+        ensure_results_gitignore(output_dir)
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     for n in range(1, 1000):
         run_id = f"{stamp}-{label}" if n == 1 else f"{stamp}-{label}-{n}"

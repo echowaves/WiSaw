@@ -10,10 +10,14 @@ Review a document as a clinical editor and return suggested fixes the author can
 
 The baseline style guide is `{workflow.style_guide}`; a style guide stated in the request wins over the configured one for that run. Where the style guide in effect conflicts with a generic principle here — including the reader calibration — the style guide wins. Nothing overrides content being sacrosanct.
 
+When `style_guide` names `ASD-STE100` or Simplified Technical English, enforce active voice with an explicit actor or system subject, one idea per sentence (never chaining multiple `shall` requirements in one sentence), at most 20 words for procedural steps and 25 words for descriptions, consistent domain Technical Names without synonym rotation, direct verbs, unambiguous pronouns, and zero vague qualifiers. Leave default `humans` / `Microsoft Writing Style Guide` calibration unchanged for all other runs.
+
+Keep original technical facts intact and never invent unstated rules, actors, or scoping inside **Revised Text**. When an omitted actor, bound, or condition impedes comprehension or violates the active style guide (such as an actorless passive under `ASD-STE100`), mark the missing slot with a bracketed placeholder (e.g., `[System]`) or a `Consider:` note in **Changes**.
+
 ## Setup
 
 1. Gather inputs: the content (required — a path or pasted text), plus whatever the request states: purpose, target audience, length target, reader type, style guide. If no reviewable content was provided, say so and stop. Request-level values win; `{workflow.reader_type}` and `{workflow.style_guide}` fill what the request leaves unstated. Treat `{workflow.review_guidance}` entries as standing review directives.
-2. When the content is a file, get exact word counts — document total and per heading section — via `uv run {skill-root}/scripts/word_metrics.py <path>` (`--help` documents the output), and ground every word-impact estimate and the reduction summary in those numbers. If the content was pasted or the script cannot run, estimate and mark the numbers as estimates.
+2. When a length target or structure reduction summary is needed, estimate or measure the document and section word counts directly.
 3. Infer purpose and audience from the content and standing context when not provided, and open the output with your one-sentence read — "this document exists to help [audience] accomplish [goal]" — so the author can correct a wrong premise before acting on the findings.
 
 ## Reader calibration
@@ -40,7 +44,7 @@ Calibrate every finding to the reader type — stated in the request, else `{wor
 - Consistent terminology: same word for same concept throughout
 - No hedging ("might", "could", "generally") — direct statements
 - Prefer structured formats (tables, lists, YAML) over prose
-- Unambiguous references: no unclear antecedents ("it", "this", "the above")
+- Unambiguous references: no unclear antecedents ("it", "this", "that", "the above")
 
 ## Findings shape
 
@@ -51,6 +55,6 @@ The editorial lenses render as a findings table rather than the canonical JSON f
 | structure | §Setup — full section (~180 words)                    | MERGE into §Installation                      | Duplicates the install steps; one source of truth (saves ~150 words) |
 | prose     | The system will processes data and it handles errors. | The system processes data and handles errors. | Fixed subject-verb agreement; removed redundant "it"                 |
 
-Structure rows name the section or passage in **Original Text** and carry the tagged disposition (with move target or condensed rewrite) in **Revised Text**; prose rows quote the exact text and its revision. Order rows by comprehension impact; when a long document would produce more rows than an author can realistically act on, present the highest-impact rows and roll the rest into one closing line — "N further minor fixes; ask to expand." Above the table, give the purpose/audience read plus — when the structure pass ran — the chosen structure model. When the structure pass ran, close with a summary: total recommendations, estimated reduction (words and % of original, computed from the word-metrics counts) if all are accepted, whether a provided length target is met, and any comprehension trade-offs (cuts that sacrifice reader engagement for brevity). A pass that finds nothing is a valid result; say so.
+Structure rows name the section or passage in **Original Text** and carry the tagged disposition (with move target or condensed rewrite) in **Revised Text**; prose rows quote the exact text and its revision. Order rows by comprehension impact; when a long document would produce more rows than an author can realistically act on, present the highest-impact rows and roll the rest into one closing line — "N further minor fixes; ask to expand." Above the table, give the purpose/audience read plus — when the structure pass ran — the chosen structure model. When the structure pass ran, close with a summary: total recommendations, estimated reduction (approximate words and % of original) if all are accepted, whether a provided length target is met, and any comprehension trade-offs (cuts that sacrifice reader engagement for brevity). A pass that finds nothing is a valid result; say so.
 
 Shape the table per `{workflow.output_preferences}`.

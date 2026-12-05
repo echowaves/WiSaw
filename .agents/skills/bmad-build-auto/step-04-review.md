@@ -17,15 +17,15 @@
 Change `{plan_file}` status to `in-review` in the frontmatter before continuing.
 
 {% if workflow.review == "none" %}
-Write `review: 'none'`, `review_source: 'pinned'`, and `lenses_ran: []` to `{plan_file}` frontmatter.
+Write `review: none`, `review_source: pinned`, and `lenses_ran: []` to `{plan_file}` frontmatter.
 {% elif workflow.review == "quick" or workflow.review == "thorough" %}
-Write `review: '{{ workflow.review }}'` and `review_source: 'pinned'` to `{plan_file}` frontmatter.
+Write `review: {{ workflow.review }}` and `review_source: pinned` to `{plan_file}` frontmatter.
 {% elif workflow.route == "oneshot" %}
-Write `review: 'quick'` and `review_source: 'auto'` to `{plan_file}` frontmatter.
+Write `review: quick` and `review_source: auto` to `{plan_file}` frontmatter.
 {% elif workflow.route == "full" %}
-Write `review: 'thorough'` and `review_source: 'auto'` to `{plan_file}` frontmatter.
+Write `review: thorough` and `review_source: auto` to `{plan_file}` frontmatter.
 {% else %}
-Write `review` to `{plan_file}` frontmatter from its `route`: `quick` when `route` is `oneshot`, `thorough` when `full`; `review_source: 'auto'`.
+Write `review` to `{plan_file}` frontmatter from its `route`: `quick` when `route` is `oneshot`, `thorough` when `full`; `review_source: auto`.
 {% endif %}
 {% if review != "none" %}
 
@@ -39,7 +39,9 @@ Writing `{diff_file}` is the only change this section makes. Do NOT `git add` an
 
 ### Review
 
-Runtime placeholders: `{diff_file}` is the diff staged above, `{claims_file}` the narrative staged with it, and `{plan_file}` the plan — all paths, substituted absolute so a lens can read them; a launch prompt never carries diff text. `{verbatim_intent}` is the invocation intent exactly as this run received it at step-01; when that invocation only pointed at the work (a story or ticket id, a folder+id dispatch, a ticket file), it is the ticket's own text in full — the story file, or the entry's title, description, verify, references and notes — instead; if the run started from an existing plan file rather than a fresh intent, it is the plan's `<intent-contract>` block instead. Before launching a lens, expand its skill-root placeholder to this skill's absolute installed directory; never leave that placeholder unresolved in a child prompt.
+Runtime placeholders: `{diff_file}` is the diff staged above, `{claims_file}` the narrative staged with it, and `{plan_file}` the plan — all paths, substituted absolute so a lens can read them; a launch prompt never carries diff text. Before launching a lens, expand its skill-root placeholder to this skill's absolute installed directory; never leave that placeholder unresolved in a child prompt.
+
+`{verbatim_intent}` is the invocation intent exactly as this run received it at step-01. When that invocation only pointed at the work (a story or ticket id, a folder+id dispatch, a ticket file), use the ticket's own text in full — the story file, or the entry's title, description, verify, covers, okrs, invariants, references, and notes — instead. If the run started from an existing plan file rather than a fresh intent, use the plan's `<intent-contract>` block plus its `**Acceptance Criteria:**` section instead.
 
 Announce skipped lenses first, then launch every active lens before handling any lens's result. Try running all active lenses simultaneously: substitute the runtime placeholders (e.g. `{diff_file}`) into each lens's instruction. When an instruction launches a reviewer subagent, launch that child with the prompt text after placeholder substitution; do not load the reviewer instruction file yourself. For any other customized instruction, execute it as written. Parallel means several blocking calls awaited together in this turn — never backgrounded or detached, never ending the turn to await results (see workflow.md → Subagents). Spawn every reviewer subagent before reading or reacting to any of their output; begin collection and triage only once all are launched.
 
@@ -83,7 +85,7 @@ Write `lenses_ran` — the ids launched, in launch order — to `{plan_file}` fr
 
    Out of scope: reject or defer a finding as out of scope only when the intent itself excludes it — not because the plan's scope section or the shape of the diff says so. If only those would exclude it, keep the finding: the plan drew the line somewhere the intent did not, so it routes to intent_gap or bad_plan, never to patch or defer.
 
-   Reject any finding whose fix is to edit this build's plan.
+   Reject any finding about this build's plan file that names no defect or deviation in the code; a plan flaw that caused a defect or deviation in the code routes to intent_gap or bad_plan.
 
    All remaining findings continue to grouping.
 
@@ -146,7 +148,12 @@ Write `lenses_ran` — the ids launched, in launch order — to `{plan_file}` fr
 
 ## Finalize
 
-Write the following details to `{plan_file}` under `## Auto Run Result`:
+The final status is `built`, or `done` on a follow-up pass of a plan that was `done`.
+
+If `{plan_file}` has `## Tasks & Acceptance`, tick `- [x]` every completed execution task (keep existing `[x]` ticks); leave only unfinished tasks `[ ]` and name them under residual risks.
+
+Write or update `## Auto Run Result` in `{plan_file}` so it holds a single `Status:` line matching the final status, with:
+- Status: <final status>
 - Summary of implemented change
 - Files changed with one-line descriptions
 {% if review != "none" %}
@@ -164,11 +171,11 @@ Set `{plan_file}` frontmatter `followup_review_recommended` from the computation
 Set `{plan_file}` frontmatter `followup_review_recommended: false`.
 {% endif %}
 
-The final status is `built`, or `done` on a follow-up pass of a plan that was `done`.
+Set `{plan_file}` frontmatter `status` to the final status, then verify on disk that `{plan_file}` holds an `## Auto Run Result` section whose `Status:` line matches it.
 
-If version control is unavailable, set `{plan_file}` frontmatter `status` to the final status, then proceed to HALT.
+If version control is unavailable, proceed to HALT.
 
-If version control is available, write the final status into `{plan_file}` frontmatter `status`, then:
+If version control is available:
 
 1. Commit any reviewed-diff files that remain uncommitted, including `{plan_file}` when it is tracked in that working copy. Keep commits already created during this run. Verify every reviewed-diff file appears in the change set after `{baseline_revision}` and none remains uncommitted. Do not push.
 2. Verify the version-controlled working copy is clean. Otherwise HALT with status `blocked` and blocking condition `finalization left repository dirty`.

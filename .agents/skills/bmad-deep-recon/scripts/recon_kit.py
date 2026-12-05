@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # /// script
 # requires-python = ">=3.11"
+# dependencies = ["pyyaml>=6.0.2,<7"]
 # ///
 """recon_kit — deterministic helpers for bmad-deep-recon.
 
@@ -8,13 +9,27 @@ The mechanical half of the research workflow: everything here is exact,
 repeatable work the LLM should never re-derive by hand. All subcommands
 print one JSON object to stdout; diagnostics go to stderr. Exit codes:
 0 = pass, 1 = findings that need attention, 2 = usage/parse error.
+`--project-root DIR`, the project with BMad set up, goes before the subcommand.
 
 Subcommands:
   citations RESEARCH_MD
       Cross-check inline [n] markers against the source-appendix table:
-      dangling markers (no appendix row) and orphaned rows (never cited).
-  tally MEMLOG_MD
-      Count memlog entries by type, and claim entries by status.
+      dangling markers (no appendix row), orphaned rows (never cited) and
+      duplicate rows (two rows with one id). A [n] inside code never counts.
+  ledger FOLDER [--field KEY=VALUE ...]
+      The run's ledger, FOLDER/claims.md: where it is, whether it exists,
+      its frontmatter fields and entry count. With --field and no ledger
+      yet, create it with those fields; an existing ledger is never
+      rewritten. A ledger an earlier version kept as `.memlog.md` is
+      renamed to claims.md first.
+  log FOLDER --type TYPE --text TEXT [--text TEXT ...] [--by WHO]
+      Add entries at the end of the ledger, one `- (TYPE) TEXT` line per
+      --text. TYPE is decision, source, claim, assumption, question or
+      event. Entries are only ever added, so a status change is a new
+      claim line. A claim must carry `status=<word>`, and a ref on it is
+      written `ref=[<number>]`. Parallel calls all land.
+  tally CLAIMS_MD
+      Count ledger entries by type, and claim entries by status.
       Claim lines carry `status=<word>` and optionally `ref=[n]`; for a
       given ref the LAST status wins, so status changes are appends.
   staleness CLAIMS_JSON --windows JSON [--today YYYY-MM-DD]
@@ -27,6 +42,7 @@ Subcommands:
   escape-sources RESEARCH_MD
       Emit the source-appendix table as HTML with every cell escaped and
       only validated http(s) URLs turned into links, for the briefing.
+      Every row is kept; a repeated id is listed in duplicate_rows.
   anchors RESEARCH_MD --repo PATH [--at REV]
       Re-find each `path:line (symbol) @ sha` and `sha "subject" #pr`
       citation in git. A code claim is anchored, moved, incomplete,
@@ -53,12 +69,21 @@ from datetime import date, datetime
 from pathlib import Path
 from urllib.parse import urlparse
 
+sys.dont_write_bytecode = True  # Keep cache files out of the installed scripts tree.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import frontmatter  # noqa: E402
+
 MARKER_RE = re.compile(r"\[(\d+)\](?!\()")  # [3] but not a [3](url) link
 # URLs may hold one level of balanced parentheses, as Wikipedia's often do.
 MD_LINK_RE = re.compile(r"\[([^\]]*)\]\(((?:[^\s()]|\([^\s()]*\))+)\)")
 BARE_URL_RE = re.compile(r"https?://(?:[^\s()|\]]|\([^\s()]*\))+")
 ROW_ID_RE = re.compile(r"\[(\d+)\]")  # appendix row id: [n], never a bare number
 FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})")  # any indent: fences nest in list items
+BACKTICKS_RE = re.compile(r"`+")
+# A line that opens a new block, so an inline code span never continues across it.
+BLOCK_START_RE = re.compile(r"\s*(?:#{1,6}(?:\s|$)|>|\||(?:[-*+]|\d{1,9}[.)])(?:\s|$))")
+SINGLE_LINE_BLOCK_RE = re.compile(r"\s*(?:#{1,6}(?:\s|$)|\|)")  # a heading or a table row
 
 
 def out(payload: dict, exit_code: int) -> int:
@@ -95,13 +120,65 @@ def strip_fences(text: str) -> str:
     return "\n".join(lines)
 
 
+def strip_code_spans(text: str) -> str:
+    """Blank out inline code spans, so `argv[2]` never counts as a marker.
+
+    As in CommonMark, a span opens on a backtick run and closes on the next
+    run of the same length; a run with no closer is literal text. A backslash
+    escapes the first backtick of an opening run, but inside a span it is
+    literal, so it never stops a run from closing one. TEXT is one paragraph:
+    a span may wrap onto its next line.
+    """
+    runs = [(m.start(), m.end()) for m in BACKTICKS_RE.finditer(text)]
+    parts, start, i = [], 0, 0
+    while i < len(runs):
+        opens, end = runs[i]
+        backslashes = opens - len(text[:opens].rstrip("\\"))
+        if backslashes % 2:
+            opens += 1  # an escaped backtick is literal; the rest of the run may still open a span
+        size = end - opens
+        closer = next((j for j in range(i + 1, len(runs)) if runs[j][1] - runs[j][0] == size), None)
+        if not size or closer is None:
+            i += 1
+            continue
+        parts.append(text[start:opens])
+        parts.append(" ")
+        start = runs[closer][1]
+        i = closer + 1
+    parts.append(text[start:])
+    return "".join(parts)
+
+
+def paragraphs(lines: list[str]) -> list[str]:
+    """Group lines into the blocks an inline code span can wrap within."""
+    blocks: list[str] = []
+    group: list[str] = []
+
+    def flush() -> None:
+        if group:
+            blocks.append("\n".join(group))
+            group.clear()
+
+    for ln in lines:
+        if not ln.strip():
+            flush()
+            continue
+        if BLOCK_START_RE.match(ln):
+            flush()
+        group.append(ln)
+        if SINGLE_LINE_BLOCK_RE.match(ln):
+            flush()
+    flush()
+    return blocks
+
+
 def table_cells(line: str) -> list[str]:
     return [c.strip() for c in line.strip().strip("|").split("|")]
 
 
-def appendix_rows(text: str) -> dict[int, list[str]]:
-    """Source-appendix rows: markdown table rows whose first cell is [n]."""
-    rows: dict[int, list[str]] = {}
+def appendix_rows(text: str) -> list[tuple[int, list[str]]]:
+    """Source-appendix rows in document order: markdown table rows whose first cell is [n]."""
+    rows: list[tuple[int, list[str]]] = []
     for ln in text.splitlines():
         stripped = ln.strip()
         if not stripped.startswith("|"):
@@ -111,8 +188,12 @@ def appendix_rows(text: str) -> dict[int, list[str]]:
             continue
         m = ROW_ID_RE.fullmatch(cells[0])
         if m:
-            rows[int(m.group(1))] = cells
+            rows.append((int(m.group(1)), cells))
     return rows
+
+
+def duplicate_ids(rows: list[tuple[int, list[str]]]) -> list[int]:
+    return sorted(n for n, count in Counter(n for n, _ in rows).items() if count > 1)
 
 
 # --- citations ---------------------------------------------------------------
@@ -121,27 +202,179 @@ def appendix_rows(text: str) -> dict[int, list[str]]:
 def cmd_citations(args) -> int:
     text = strip_fences(read_text(args.file))
     rows = appendix_rows(text)
+    ids = {n for n, _ in rows}
+    duplicates = duplicate_ids(rows)
     markers: set[int] = set()
+    lines = []
     for ln in text.splitlines():
         stripped = ln.strip()
         if stripped.startswith("|"):
             cells = table_cells(stripped)
             if cells and ROW_ID_RE.fullmatch(cells[0]):
-                continue  # an appendix row is not a citation of itself
-        markers.update(int(n) for n in MARKER_RE.findall(ln))
-    dangling = sorted(markers - set(rows))
-    orphaned = sorted(set(rows) - markers)
-    ok = not dangling and not orphaned
+                ln = ""  # an appendix row is not a citation of itself
+        lines.append(ln)
+    for block in paragraphs(lines):
+        markers.update(int(n) for n in MARKER_RE.findall(strip_code_spans(block)))
+    dangling = sorted(markers - ids)
+    orphaned = sorted(ids - markers)
+    ok = not dangling and not orphaned and not duplicates
     return out(
         {
             "markers": sorted(markers),
-            "appendix_rows": sorted(rows),
+            "appendix_rows": sorted(ids),
             "dangling_markers": dangling,
             "orphaned_rows": orphaned,
+            "duplicate_rows": duplicates,
             "ok": ok,
         },
         0 if ok else 1,
     )
+
+
+# --- ledger ------------------------------------------------------------------
+
+LEDGER = "claims.md"
+OLD_LEDGER = ".memlog.md"
+FIELD_KEY_RE = re.compile(r"^[A-Za-z_][\w-]*$")
+LOG_TYPES = ("decision", "source", "claim", "assumption", "question", "event")
+
+
+class LedgerError(Exception):
+    pass
+
+
+def ledger_path(folder: Path) -> tuple[Path, bool]:
+    """FOLDER/claims.md and whether it was just taken over from a `.memlog.md` of an earlier version."""
+    path, old = folder / LEDGER, folder / OLD_LEDGER
+    if path.exists() or not old.is_file():
+        return path, False
+    try:
+        os.replace(old, path)
+    except OSError as error:
+        if path.exists():  # another writer renamed it first
+            return path, False
+        raise LedgerError(f"cannot rename {old} to {LEDGER}: {error.strerror or error}") from error
+    return path, True
+
+
+def ledger_parts(path: Path, text: str) -> tuple[dict[str, str], str]:
+    """The ledger's fields and its body; a ledger without frontmatter is all body."""
+    try:
+        front, body = frontmatter.split(text)
+    except ValueError:
+        return {}, text
+    try:
+        return frontmatter.load(front), body
+    except ValueError:
+        raise LedgerError(f"{path} has frontmatter that is not YAML fields") from None
+
+
+def ledger_state(path: Path, **extra) -> dict:
+    if not path.is_file():
+        return {"path": path.as_posix(), "exists": False, **extra}
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as e:
+        raise LedgerError(f"cannot read {path}: {e}") from e
+    fields, body = ledger_parts(path, text)
+    entries = sum(1 for ln in body.splitlines() if ln.startswith("- "))
+    return {"path": path.as_posix(), "exists": True, **extra, "fields": fields, "entries": entries}
+
+
+def append_line(path: Path, text: str) -> None:
+    """Add text at end of file in one OS append write, so entries from parallel researchers all land."""
+    data = text.encode("utf-8")
+    if sys.platform != "win32":
+        fd = os.open(path, os.O_WRONLY | os.O_APPEND)
+        try:
+            if os.write(fd, data) != len(data):
+                raise OSError(f"short write appending to {path}")
+        finally:
+            os.close(fd)
+        return
+    # The CRT's append mode seeks then writes in two steps; a handle with only
+    # FILE_APPEND_DATA access makes Windows itself place every write at end of file.
+    import ctypes
+    from ctypes import wintypes
+
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.CreateFileW.argtypes = [
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.HANDLE,
+    ]
+    k32.CreateFileW.restype = wintypes.HANDLE
+    k32.WriteFile.argtypes = [
+        wintypes.HANDLE,
+        ctypes.c_char_p,
+        wintypes.DWORD,
+        ctypes.POINTER(wintypes.DWORD),
+        ctypes.c_void_p,
+    ]
+    k32.WriteFile.restype = wintypes.BOOL
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    file_append_data, share_all, open_existing, normal = 0x4, 0x7, 3, 0x80
+    handle = k32.CreateFileW(str(path), file_append_data, share_all, None, open_existing, normal, None)
+    if handle is None or handle == wintypes.HANDLE(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        written = wintypes.DWORD()
+        if not k32.WriteFile(handle, data, len(data), ctypes.byref(written), None):
+            raise ctypes.WinError(ctypes.get_last_error())
+        if written.value != len(data):
+            raise OSError(f"short write appending to {path}")
+    finally:
+        k32.CloseHandle(handle)
+
+
+def cmd_ledger(args) -> int:
+    folder = Path(args.folder)
+    fields: dict[str, str] = {}
+    for pair in args.field or []:
+        key, sep, value = pair.partition("=")
+        if not sep or not FIELD_KEY_RE.match(key.strip()):
+            raise LedgerError(f"--field expects key=value with a plain key, got {pair!r}")
+        fields[key.strip()] = " ".join(value.split())
+    path, renamed = ledger_path(folder)
+    extra = {"renamed_from": OLD_LEDGER} if renamed else {}
+    if path.exists() or not fields:
+        return out(ledger_state(path, created=False, **extra), 0)
+    fields["created"] = datetime.now().strftime("%Y-%m-%dT%H:%M")
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+    except OSError as e:
+        raise LedgerError(f"cannot create {folder}: {e.strerror or e}") from e
+    try:
+        with open(path, "x", encoding="utf-8", newline="\n") as handle:  # "x": two starters cannot both create it
+            handle.write(frontmatter.dump(fields) + "\n")
+    except FileExistsError:
+        return out(ledger_state(path, created=False), 0)
+    except OSError as e:
+        raise LedgerError(f"cannot create {path}: {e.strerror or e}") from e
+    return out(ledger_state(path, created=True), 0)
+
+
+def cmd_log(args) -> int:
+    path, _ = ledger_path(Path(args.folder))
+    if not path.is_file():
+        raise LedgerError(f"no {LEDGER} in {args.folder}; create it with: ledger FOLDER --field topic=...")
+    texts = [" ".join(text.split()) for text in args.text]
+    for text in texts if args.type == "claim" else []:
+        # tally reads exactly these two shapes; anything else would be counted wrong.
+        if not re.search(r"(?<![\w-])status=[\w-]+", text) or re.search(r"(?<![\w-])ref=(?!\[\d+\])", text):
+            raise LedgerError(f"a claim carries status=<word> and, when it has a ref, ref=[<number>]: {text[:60]!r}")
+    tag = f"{args.type} by {args.by}" if args.by else args.type
+    try:
+        cut_off = not path.read_bytes().endswith(b"\n")
+        append_line(path, (chr(10) if cut_off else "") + "".join(f"- ({tag}) {text}\n" for text in texts))
+    except OSError as e:
+        raise LedgerError(f"cannot write {path}: {e.strerror or e}") from e
+    state = ledger_state(path)
+    return out({"path": state["path"], "entries": state["entries"]}, 0)
 
 
 # --- tally -------------------------------------------------------------------
@@ -151,7 +384,10 @@ ENTRY_RE = re.compile(r"^- (?:\(([\w-]+)(?: by [^)]*)?\)\s*)?(.*)$")
 
 def cmd_tally(args) -> int:
     text = read_text(args.file)
-    body = text.split("---", 2)[-1] if text.startswith("---") else text
+    try:
+        _, body = frontmatter.split(text)
+    except ValueError:
+        body = text
     by_type: dict[str, int] = {}
     by_ref: dict[int, str] = {}
     unref_status: dict[str, int] = {}
@@ -164,9 +400,9 @@ def cmd_tally(args) -> int:
         etype = m.group(1) or "note"
         by_type[etype] = by_type.get(etype, 0) + 1
         if etype == "claim":
-            status_m = re.search(r"status=([\w-]+)", m.group(2))
+            status_m = re.search(r"(?<![\w-])status=([\w-]+)", m.group(2))
             status = status_m.group(1) if status_m else "unknown"
-            ref_m = re.search(r"ref=\[?(\d+)\]?", m.group(2))
+            ref_m = re.search(r"(?<![\w-])ref=\[?(\d+)\]?", m.group(2))
             if ref_m:
                 by_ref[int(ref_m.group(1))] = status  # last status wins per ref
             else:
@@ -264,11 +500,12 @@ def cmd_slug(args) -> int:
     if not slug:
         print("error: topic slugified to an empty string", file=sys.stderr)
         return 2
-    folder = (
-        args.pattern.replace("{research_type}", args.type)
-        .replace("{topic_slug}", slug)
-        .replace("{date}", args.date or date.today().isoformat())
-    )
+    values = {
+        "{research_type}": args.type,
+        "{topic_slug}": slug,
+        "{date}": args.date or date.today().isoformat(),
+    }
+    folder = re.sub(r"\{(?:research_type|topic_slug|date)\}", lambda m: values[m.group(0)], args.pattern)
     return out({"topic_slug": slug, "folder": folder}, 0)
 
 
@@ -316,12 +553,18 @@ def cmd_escape_sources(args) -> int:
         return 2
     invalid: list[str] = []
     body_rows = []
-    for n in sorted(rows):
-        cells = rows[n]
+    anchored: set[int] = set()
+    for n, cells in sorted(rows, key=lambda row: row[0]):
         tds = "".join(f"<td>{cell_html(c, invalid)}</td>" for c in cells[1:])
-        body_rows.append(f'<tr id="src-{n}"><td>[{n}]</td>{tds}</tr>')
+        anchor = "" if n in anchored else f' id="src-{n}"'  # an id must be unique in the page
+        anchored.add(n)
+        body_rows.append(f"<tr{anchor}><td>[{n}]</td>{tds}</tr>")
     table = '<table class="sources"><tbody>' + "".join(body_rows) + "</tbody></table>"
-    return out({"rows": len(rows), "invalid_urls": invalid, "html": table}, 1 if invalid else 0)
+    duplicates = duplicate_ids(rows)
+    return out(
+        {"rows": len(rows), "invalid_urls": invalid, "duplicate_rows": duplicates, "html": table},
+        1 if invalid or duplicates else 0,
+    )
 
 
 # --- anchors -----------------------------------------------------------------
@@ -603,14 +846,27 @@ def cmd_anchors(args) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--project-root", type=Path, default=None, help="optional project folder; kept for compatibility")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     pc = sub.add_parser("citations", help="cross-check [n] markers vs the source appendix")
     pc.add_argument("file", help="path to the research report (or - for stdin)")
     pc.set_defaults(func=cmd_citations)
 
-    pt = sub.add_parser("tally", help="count memlog entries by type and claims by status")
-    pt.add_argument("file", help="path to .memlog.md (or - for stdin)")
+    pl = sub.add_parser("ledger", help="the run's claims.md: its state, or create it with --field")
+    pl.add_argument("folder", help="the run folder")
+    pl.add_argument("--field", action="append", metavar="KEY=VALUE", help="frontmatter for a new ledger (repeatable)")
+    pl.set_defaults(func=cmd_ledger)
+
+    pw = sub.add_parser("log", help="add one entry at the end of the ledger")
+    pw.add_argument("folder", help="the run folder")
+    pw.add_argument("--type", required=True, choices=LOG_TYPES)
+    pw.add_argument("--text", required=True, action="append", help="one entry (repeatable)")
+    pw.add_argument("--by", help="who the entry came from")
+    pw.set_defaults(func=cmd_log)
+
+    pt = sub.add_parser("tally", help="count ledger entries by type and claims by status")
+    pt.add_argument("file", help="path to claims.md (or - for stdin)")
     pt.set_defaults(func=cmd_tally)
 
     ps = sub.add_parser("staleness", help="compute re-check dates from freshness windows")
@@ -648,9 +904,10 @@ def main(argv: list[str] | None = None) -> int:
     pa.set_defaults(func=cmd_anchors)
 
     args = p.parse_args(argv)
+
     try:
         return args.func(args)
-    except (FileNotFoundError, GitError) as e:
+    except (FileNotFoundError, GitError, LedgerError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
 
@@ -658,6 +915,6 @@ def main(argv: list[str] | None = None) -> int:
 if __name__ == "__main__":
     if sys.platform == "win32":
         # Piped output on Windows defaults to a legacy code page, not UTF-8.
-        sys.stdout.reconfigure(encoding="utf-8")
-        sys.stderr.reconfigure(encoding="utf-8")
+        sys.stdout.reconfigure(encoding="utf-8", errors=getattr(sys.stdout, "errors", None) or "strict")
+        sys.stderr.reconfigure(encoding="utf-8", errors=getattr(sys.stderr, "errors", None) or "strict")
     sys.exit(main())

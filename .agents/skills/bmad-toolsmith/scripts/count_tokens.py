@@ -39,7 +39,8 @@ def count_tokens(text: str) -> tuple[int, str]:
         enc = tiktoken.get_encoding(ENCODING)
     except Exception:
         return len(text) // 4, "fallback"
-    return len(enc.encode(text)), "tiktoken"
+    # A prompt file may quote a special token such as <|endoftext|>; count it as text instead of raising.
+    return len(enc.encode(text, disallowed_special=())), "tiktoken"
 
 
 def iter_text_files(root: Path):
@@ -100,4 +101,7 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    if sys.platform == "win32":
+        sys.stdout.reconfigure(encoding="utf-8", errors=getattr(sys.stdout, "errors", None) or "strict")
+        sys.stderr.reconfigure(encoding="utf-8", errors=getattr(sys.stderr, "errors", None) or "strict")
     sys.exit(main())
