@@ -30,6 +30,12 @@ if (!API_URI || !API_KEY) {
 export const UUID_KEY = 'wisaw_device_uuid'
 export const NICK_NAME_KEY = 'wisaw_nick_name'
 
+// Device-bound capture credential (Option A). The secret is the trust anchor
+// for capture-time signing; the registration flag tracks whether the backend
+// has already received it.
+export const DEVICE_SECRET_KEY = 'wisaw_device_secret'
+export const DEVICE_SECRET_REGISTERED_KEY = 'wisaw_device_secret_registered'
+
 export const HOST = 'https://api.wisaw.com'
 // export const HOST = "https://testapi.wisaw.com"
 

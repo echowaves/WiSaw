@@ -6,6 +6,8 @@ global.__DEV__ = false
 
 // Mutable state backing the mocked expo-storage / expo-file-system so tests
 // can seed a queue or control copy behavior between calls.
+const TEST_SECRET = Buffer.alloc(32, 7).toString('base64')
+
 const mockState = {
   queue: [],
   deletedUris: [],
@@ -14,7 +16,8 @@ const mockState = {
   copyImpl: async () => {},
   existingUris: new Set(),
   setItemImpl: async () => {},
-  events: []
+  events: [],
+  fileBytes: {}
 }
 
 jest.mock('expo-cached-image', () => ({ CacheManager: { addToCache: jest.fn() } }))
@@ -42,6 +45,8 @@ jest.mock('../../../../utils/showToast', () => ({
   showErrorToast: jest.fn()
 }))
 jest.mock('../../../../consts', () => ({
+  DEVICE_SECRET_KEY: 'wisaw_device_secret',
+  DEVICE_SECRET_REGISTERED_KEY: 'wisaw_device_secret_registered',
   PENDING_UPLOADS_KEY: 'PENDING_UPLOADS',
   PENDING_UPLOADS_FOLDER: {
     uri: 'file:///docs/pendingUploads',
@@ -49,6 +54,25 @@ jest.mock('../../../../consts', () => ({
     create: jest.fn()
   },
   gqlClient: { query: jest.fn(), mutate: jest.fn() }
+}))
+
+jest.mock('expo-crypto', () => {
+  const nodeCrypto = require('crypto')
+  return {
+    CryptoDigestAlgorithm: { SHA256: 'SHA-256' },
+    getRandomBytesAsync: jest.fn(async (n) => new Uint8Array(nodeCrypto.randomBytes(n))),
+    digest: jest.fn(async (algorithm, data) => {
+      const buf = Buffer.from(data instanceof Uint8Array ? data : new Uint8Array(data))
+      const digest = nodeCrypto.createHash('sha256').update(buf).digest()
+      return digest.buffer.slice(digest.byteOffset, digest.byteOffset + digest.byteLength)
+    })
+  }
+})
+
+jest.mock('expo-secure-store', () => ({
+  getItemAsync: jest.fn(async (key) => (mockState[key] === undefined ? null : mockState[key])),
+  setItemAsync: jest.fn(async (key, value) => { mockState[key] = value }),
+  deleteItemAsync: jest.fn(async (key) => { delete mockState[key] })
 }))
 
 // In-memory expo-storage keyed by the PENDING_UPLOADS key.
@@ -79,6 +103,11 @@ jest.mock('expo-file-system', () => ({
       mockState.copySource = this.uri
       mockState.copyDest = dest.uri
       return mockState.copyImpl()
+    }
+
+    async arrayBuffer () {
+      const bytes = mockState.fileBytes?.[this.uri] ?? new Uint8Array([1, 2, 3, 4])
+      return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
     }
 
     async move (dest) {
@@ -119,6 +148,11 @@ beforeEach(() => {
   mockState.existingUris = new Set()
   mockState.setItemImpl = async () => {}
   mockState.events = []
+  mockState.fileBytes = {}
+  // A valid device secret is present by default; tests can delete it to hit
+  // the missing-secret abort path.
+  mockState['wisaw_device_secret'] = TEST_SECRET
+  delete mockState['wisaw_device_secret_registered']
   Storage.setItem.mockClear()
   gqlClient.query.mockReset()
   gqlClient.mutate.mockReset()
@@ -127,7 +161,12 @@ beforeEach(() => {
       ? { data: { generateUploadUrl: 'https://upload.invalid/signed' } }
       : { data: { getPhotoById: null } }
   ))
-  gqlClient.mutate.mockImplementation(async () => {
+  gqlClient.mutate.mockImplementation(async ({ mutation, variables }) => {
+    const text = Array.isArray(mutation) ? mutation.join(' ') : `${mutation}`
+    if (text.includes('registerDeviceSecret')) {
+      mockState.events.push({ type: 'register-device-secret', variables })
+      return { data: { registerDeviceSecret: { uuid: variables?.uuid } } }
+    }
     mockState.events.push({ type: 'create-photo' })
     return { data: { createPhoto: { id: 'fixed-photo-id', active: false } } }
   })
@@ -157,6 +196,28 @@ describe('queueFileForUpload (stable copy at enqueue)', () => {
     expect(entry.originalCameraUrl).toBe('file:///docs/pendingUploads/fixed-photo-id.src')
     expect(entry.originalCameraUrl).not.toBe(cameraImgUrl)
     expect(entry.photoId).toBe('fixed-photo-id')
+
+    // The signed capture record is attached to the queue item.
+    expect(entry.captureRecord).toBeDefined()
+    expect(entry.captureRecord.photoId).toBe('fixed-photo-id')
+    expect(entry.captureRecord.nonce).toBeTruthy()
+    expect(typeof entry.captureRecord.capturedAt).toBe('number')
+    expect(entry.captureRecord.photoHash).toBeTruthy()
+    expect(entry.captureRecord.hmac).toBeTruthy()
+
+    const { verifyCaptureRecord, canonicalRecordBytes } = require('../../../../utils/deviceCredential')
+    const record = {
+      photoId: entry.captureRecord.photoId,
+      nonce: entry.captureRecord.nonce,
+      capturedAt: entry.captureRecord.capturedAt,
+      photoHash: entry.captureRecord.photoHash,
+      type: entry.type
+    }
+    await expect(verifyCaptureRecord(TEST_SECRET, record, entry.captureRecord.hmac)).resolves.toBe(true)
+    // The hmac signs the exact canonical bytes the backend will reconstruct.
+    expect(canonicalRecordBytes(record)).toBe(
+      `{"photoId":"fixed-photo-id","nonce":"${entry.captureRecord.nonce}","capturedAt":${entry.captureRecord.capturedAt},"photoHash":"${entry.captureRecord.photoHash}","type":"image"}`
+    )
   })
 
   it('rethrows a copy failure BEFORE persisting any queue entry', async () => {
@@ -206,12 +267,29 @@ describe('local artifact cleanup includes the stable original (2.2)', () => {
 })
 
 describe('video staging recovery', () => {
+  // The upload path verifies the record against the device secret before
+  // presenting it, so these fixtures must carry a real signature — sign once
+  // with the same fields the stub used.
+  let signedVideoRecord
+  beforeAll(async () => {
+    const DEVICE = require('../../../../utils/deviceCredential')
+    const base = {
+      photoId: 'fixed-photo-id',
+      nonce: 'nonce-fixed-photo-id',
+      capturedAt: 1733000000000,
+      photoHash: 'photo-hash-fixed',
+      type: 'video'
+    }
+    signedVideoRecord = { ...base, hmac: await DEVICE.signCaptureRecord(TEST_SECRET, base) }
+  })
+
   const makeVideoItem = (overrides = {}) => ({
     photoId: 'fixed-photo-id',
     localImageName: 'capture.mov',
     originalCameraUrl: 'file:///docs/pendingUploads/fixed-photo-id.src',
     type: 'video',
     location: { coords: { latitude: 40.7, longitude: -74.0 } },
+    captureRecord: signedVideoRecord,
     ...overrides
   })
 
@@ -240,7 +318,12 @@ describe('video staging recovery', () => {
         throw new Error('storage unavailable')
       }
     }
-    gqlClient.mutate.mockImplementation(async () => {
+    gqlClient.mutate.mockImplementation(async ({ mutation, variables }) => {
+      const text = Array.isArray(mutation) ? mutation.join(' ') : `${mutation}`
+      if (text.includes('registerDeviceSecret')) {
+        mockState.events.push({ type: 'register-device-secret', variables })
+        return { data: { registerDeviceSecret: { uuid: variables?.uuid } } }
+      }
       mockState.events.push({ type: 'create-photo' })
       return { data: { createPhoto: { id: item.photoId } } }
     })
@@ -281,7 +364,12 @@ describe('video staging recovery', () => {
       }
       return { data: { getPhotoById: photoExists ? { id: item.photoId, active: false } : null } }
     })
-    gqlClient.mutate.mockImplementation(async () => {
+    gqlClient.mutate.mockImplementation(async ({ mutation, variables }) => {
+      const text = Array.isArray(mutation) ? mutation.join(' ') : `${mutation}`
+      if (text.includes('registerDeviceSecret')) {
+        mockState.events.push({ type: 'register-device-secret', variables })
+        return { data: { registerDeviceSecret: { uuid: variables?.uuid } } }
+      }
       mockState.events.push({ type: 'create-photo' })
       photoExists = true
       throw new Error('Photo creation timed out after server commit')

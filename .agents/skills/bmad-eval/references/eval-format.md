@@ -24,9 +24,13 @@ Field semantics:
 - `input`: the realistic, messy user request. Use real file paths, company names, typos, and casual speech, because a polished input tests a situation the skill rarely meets. The runner sends this verbatim to the invocation, after prepending any `state_prefix`.
 - `rubric`: a list of named expectations, each gradeable to `{text, passed, evidence}` by the grader. The strong-versus-weak taxonomy below decides whether each one is worth keeping.
 - `state_prefix`: optional bracketed prime that places the skill mid-workflow (see below). Null or absent means the skill starts cold.
-- `files`: optional fixture paths staged into the case's clean working directory before the run. A bare filename lands at the workspace root; a nested path keeps its directory structure, so the input can reference it verbatim. Sources resolve against `--project-root`, then the cases file's directory, then as absolute paths.
+- `files`: optional fixtures staged into the case's clean working directory before the run. Each is a path relative to `--project-root` or the cases file's directory, or a GitHub file URL (`https://github.com/<owner>/<repo>/blob/<ref>/<path>`, pinned to a commit or tag) for data kept in another repo. A relative path keeps its directory structure, so the input can reference it verbatim; a GitHub file lands at the workspace root under its file name. Absolute and `~` paths are refused, because cases must run on anyone's machine, and a missing fixture stops the run before it starts.
+- `files` entry as `{"from": <path or URL>, "to": <workspace path>}`: stages a fixture under another name, so cases sharing one folder can each carry their own `_bmad/config.toml` or customization.
+- `skills`: optional skill folders, relative like `files`, staged beside the skill under test for a skill that hands work to another (an agent that calls `bmad-facilitate`). The bare config gets none of them.
 
 For trigger cases the shape is lighter: a `query` and a `should_trigger` boolean, because there is no artifact to grade, only whether the skill fired.
+
+A skill-creator `evals.json` converts with `uv run "{skill-root}/scripts/convert_cases.py" <evals.json> --output <cases.json>`; `--to skill-creator` reverses it.
 
 ## state_prefix: turn simulation in one shot
 
@@ -49,24 +53,42 @@ Weak patterns to avoid:
 - Filename-only checks. "brief.md exists" passes for an empty file. Pair existence with a content check.
 - Wholly subjective phrasing. "the brief is high quality" cannot be graded. State the property concretely.
 - Tautologies. Anything that follows automatically from the prompt being understood proves nothing.
+- Escape clauses. "Kept intact somewhere", "or equivalent", or an "or" branch that a kept copy of the input can satisfy lets a broken output pass. For an artifact check, every branch an expectation allows must show the property in the intended deliverable.
+- A reply that claims file work. When the skill's job is to write files, the evidence is in those files: a reply saying the work was done passes for a skill that did nothing.
 
 Strong patterns for artifact correctness:
 
 - Specific facts that must appear, such as "incorporates at least two findings from section X."
 - Structural claims a wrong output would fail, such as "word count between 250 and 1500."
-- Negative assertions, such as "does not introduce content from unrelated sections."
+- Negative assertions, such as "does not introduce content from unrelated sections." Where the skill must leave something out or refuse bad input, give that its own expectation, and give the bad input its own case.
 - Frontmatter checks, such as "frontmatter contains title, status, created (ISO 8601), updated."
 - Bounded output blocks, such as "the final message contains a JSON object with intent='create'."
 
 Strong patterns for process discipline:
 
-- Side-artifact existence paired with content, such as ".memlog.md captures the pricing decision with its rejected alternative and rationale."
-- Transcript tool-call patterns, such as "the transcript contains a call invoking bmad-editorial-review-prose."
+- Side-artifact existence paired with content, such as "decisions.md records the pricing decision with its rejected alternative and rationale."
+- Transcript tool-call patterns, such as "the transcript contains a call invoking bmad-review."
 - Phase ordering, such as "the polish call occurs after the brief Write and before the final JSON block."
 - Read-only enforcement, such as "the input brief.md is byte-identical to the fixture and no Write or Edit targeted it."
-- Bidirectional fidelity, such as "every decision in the memlog is reflected in the brief, and no claim in the brief is absent from the input or the memlog."
+- Bidirectional fidelity, such as "every decision the user made in the transcript is reflected in the brief, and no untagged claim in the brief is absent from the input, the files it names, and the transcript."
 
 Most process-discipline checks are deterministic reads of the transcript and filesystem, so the grader confirms them by quoting evidence rather than judging.
+
+### Plant a defect before trusting a rubric
+
+An expectation earns trust only for a defect it has been seen to fail. Copy a passing output, plant one defect the expectation exists to catch (delete a required line, break a rule the skill enforces), grade both copies against the same rubric, and confirm it passes the original and fails the broken copy citing the planted defect.
+
+When the defect has to show up in a real run, such as a wrong choice the skill reports or a step it skips, sabotage one line of a copy of the skill and run `--mode variant --variant-path <copy> --runs 3`, grading both arms against the same rubric. Before counting a sabotaged run, confirm from its output or transcript that the defect actually occurred. Count a catch only when the expectation fails every such run citing the planted defect and passes every clean run.
+
+A sharding case shows the gap. Its skill keeps a copy of the source in `.source/`, and this expectation passed an output with one requirement line deleted from its shard, because that copy satisfied the first branch:
+
+> Every line of the original PRD is still present word for word in the workspace output (the original kept intact somewhere, or files whose contents together contain every original line), checked by sampling FR-WO-015, NFR-RET-004, Appendix A and the section 5.3 plan table
+
+An expectation that names where the text must be, with no branch the copy can satisfy, failed that output and passed the clean ones:
+
+> If the output is split, the full FR-WO-015 passage, from its heading to the line before the FR-WO-016 heading, appears word for word in the body of one shard the manifest lists
+
+A conditional branch like "If the output is split" holds only beside an expectation that checks the unsplit case. That expectation catches only the planted passage. To catch a loss anywhere, require the shards the manifest lists to rebuild the source exactly.
 
 ## The four modes in detail
 
@@ -76,7 +98,7 @@ Run the case input twice in parallel in the same turn, once wrapped by the skill
 
 ### Variant: full versus stripped smallest-version
 
-Run the full skill against a stripped smallest-version of the same skill (passed as `--variant-path`), or against a snapshot of the prior version for an edit, on the same input. It settles whether a section suspected of being ceremony does real work. If the two outputs tie on the dimension the section was supposed to protect, the section is decoration and gets cut. If the small version is materially and durably worse, the section earned its keep.
+Run the full skill against a stripped smallest-version of the same skill (passed as `--variant-path`), or against a snapshot of the prior version for an edit, on the same input. It settles whether a section suspected of being ceremony does real work. If the two outputs tie on the dimension the section was supposed to protect, cut the section. If the small version is materially and durably worse, keep it.
 
 ### Quality: output versus rubric
 
@@ -85,6 +107,23 @@ Grade a single config's output against the named rubric with the read-only grade
 ### Trigger and description
 
 Generate near-miss should-trigger and should-not-trigger queries that share keywords, split them, measure real firing through the harness, and improve the description across bounded rounds with the held-out scores blinded from the improver. Trigger detection is a canary: the staged skill asks for a token at the start of the reply, and the token in the output is the load (`references/harness.md`).
+
+## Running baseline, variant and quality
+
+Baseline runs every case with the skill staged and with nothing staged; variant runs the skill against the one at `--variant-path`; quality runs one config.
+
+```
+uv run "{skill-root}/scripts/run_evals.py" \
+  --cases <cases-file> --skill-path <skill> --output-dir "{reports_folder}" \
+  --mode quality|baseline|variant [--variant-path <skill>] \
+  --label <skill-name>-<mode> [--runs N]
+```
+
+`--runs` defaults to 1 for a quick look; a result counts as settled only at 3 or more. Case subsets, timeouts and workers are in the script's `--help`.
+
+For quality, spawn the grader in `references/grader.md` per case with its rubric, transcript path, artifacts dir (the case's `cwd/`) and `grading_path` of `<case-folder>/grading.json`. Relay its rubric feedback. If a grader errors, mark the case `grading_error`, never a default verdict.
+
+When `--runs` is greater than one, `uv run "{skill-root}/scripts/aggregate_benchmark.py" --baseline <run-dir>/<config-a> --variant <run-dir>/<config-b>` gives mean, sample standard deviation, min, max and delta (`--runs <run-dir>/<config>` for one config).
 
 ## Getting a skill to behave non-interactively
 

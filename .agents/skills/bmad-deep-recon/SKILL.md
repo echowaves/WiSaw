@@ -23,13 +23,14 @@ Three services, freely combined — each detailed in its reference: **Draft** a 
 - **A claim is a sentence with a source.** Publisher, publication date, access date. No naked numbers.
 - **Report what is real.** Thin public data is reported as thin, absence of evidence is a finding, and freshness is part of truth — each pack sets windows per claim class; a market size from three years ago is history, not fact.
 - **Fast by default.** Rigor is bought consciously through the knobs, never accreted through extra passes. One gate, light checkpoints, no ceremony.
-- **The memlog is the process memory.** Every decision, source batch, load-bearing claim, plan change, and assumption is one append-only line, always through the script: `uv run {project-root}/_bmad/scripts/memlog.py` with `--type <decision|source|claim|assumption|question|event>`.
+- **`claims.md` is the run's ledger and process memory.** Every decision, source batch, load-bearing claim, plan change, and assumption is one line in `{doc_workspace}/claims.md`, added through the script and never edited: `uv run "{skill-root}/scripts/recon_kit.py" --project-root "{project-root}" log "{doc_workspace}" --type <decision|source|claim|assumption|question|event> --text "…"`, repeating `--text` to add several entries of one type in one call.
+- **Open the ledger whenever you bind a run folder, new or existing:** `uv run "{skill-root}/scripts/recon_kit.py" --project-root "{project-root}" ledger "{doc_workspace}" --field <key>="<value>" …`, with the fields the mode names. It creates `claims.md` when the folder has none; a ledger already there is left as it is, and its fields and entry count come back.
 - Web access is required for Run. If unavailable, say so and offer Draft/Process — never fabricate research.
 
 ## Resolution rules
 
 - Bare paths and `{skill-root}` (e.g. `references/run.md`) resolve from this skill's installed directory.
-- `{project-root}` → the project working directory; `{skill-name}` → the skill directory's basename.
+- `{project-root}` → the nearest folder containing `_bmad/`, from the working directory upward (in a linked git worktree, fall back to walking up from the parent of `git rev-parse --path-format=absolute --git-common-dir`); `{skill-name}` → the skill directory's basename.
 - `{workflow.<name>}` → a merged `customize.toml` field; `{doc_workspace}` → the bound run folder.
 - Forward slashes only. Config variables already contain `{project-root}` in their resolved values — never double-prefix.
 
@@ -37,14 +38,14 @@ Three services, freely combined — each detailed in its reference: **Draft** a 
 
 **Forwarded activation:** if a caller invoked you with a stated intent, research type, or pre-resolved customization fields (the legacy research shims and Mary's menu do), honor them verbatim — skip your own inference for those values and resolve only the rest.
 
-1. Resolve customization: `uv run {project-root}/_bmad/scripts/resolve_customization.py --skill {skill-root} --project-root {project-root} --key workflow`.
-   - Script not found: BMad is not set up here. Offer to run the `bmad` skill's setup, installing `bmad` first if you do not have it (`npx skills add bmad-code-org/BMAD-METHOD --skill bmad`), then run the command again.
+1. Resolve customization: `uv run "{project-root}/_bmad/scripts/resolve_customization.py" --skill "{skill-root}" --project-root "{project-root}" --key workflow`.
+   - Script not found: BMad is not set up here. Offer to run the `bmad` skill's setup, installing `bmad` first if you do not have it, the way `{skill-root}/bmod.toml` says this skill was installed, then run the command again.
    - Any other failure: read `{skill-root}/customize.toml` and use defaults.
 
    Run `{workflow.activation_steps_prepend}`, then `{workflow.activation_steps_append}`.
-2. Resolve config: `uv run {project-root}/_bmad/scripts/resolve_config.py --project-root {project-root} --key core.output_folder --key core.active_initiative`. `{date}` is the current system datetime.
-   - Script not found, or no `output_folder`: BMad is not set up here. Offer to run the `bmad` skill's setup, installing `bmad` first if you do not have it (`npx skills add bmad-code-org/BMAD-METHOD --skill bmad`), then run the command again.
-   - No `active_initiative`: ask once per session, before writing, whether this belongs to an initiative (hand off to the `bmad` skill to set one, then run the command again) or is loose. Loose work drops `/{active_initiative}` from every path.
+2. Resolve config: `uv run "{project-root}/_bmad/scripts/resolve_config.py" --project-root "{project-root}" --key core.output_folder --key core.active_initiative`. `{date}` is the current system datetime.
+   - Script not found, or no `output_folder`: BMad is not set up here. Offer to run the `bmad` skill's setup, installing `bmad` first if you do not have it, the way `{skill-root}/bmod.toml` says this skill was installed, then run the command again.
+   - Drop `/{active_initiative}` from every path when `active_initiative` is unset.
 3. Headless (no interactive user) → see `## Headless Mode`. Otherwise greet the user, and let them know they can invoke `bmad-party-mode` for multi-agent perspectives or `bmad-advanced-elicitation` for deeper exploration at any point.
 4. Detect the intent: **codebase** when the ask's subject is this repository, a repository path it names, or a `type: codebase` run folder, whatever its verb, which skips the choice below and step 5; otherwise **draft**, **process** (the user has or names a report), **run**, or lifecycle **refresh** / **deepen** on an existing run folder. When a ticket (`spike-*.md`, `epic-*.md`, `initiative-*.md`) names this research, read it first and in full: the decision, constraints and inputs come from it, and its `sources:` are already distilled, so do not re-read them. Otherwise, when the ask is bare research with no verb ("research X for me"), open the floor first — invite the decision they're facing and anything they already have (links, a prior report) in one turn, then ask only what's missing — and put the choice up front, once: **Run** it here now, or **Draft** a prompt for a deep-research tool they subscribe to — often cheaper and a strong gatherer, with Process turning its output into the same artifact. State the trade (tokens and minutes here vs. one manual round-trip there); their call, remembered for the session.
 5. If a run folder for this topic already exists under `{workflow.research_output_path}`, offer to resume or extend it (a drafted brief awaiting its report, a report awaiting refresh) rather than start a duplicate.
@@ -59,7 +60,7 @@ Orthogonal to type is the **decision shape**: **explore** (the default — under
 
 ## Intents
 
-Route on the detected intent and load only what it names. Every intent shares the run-folder workspace shape — `brief.md`, `imports/`, `digests/`, the main file, `<folder name>.md`, `.memlog.md` — and ends per `references/finalize.md`.
+Route on the detected intent and load only what it names. Every intent shares the run-folder workspace shape — `brief.md`, `imports/`, `digests/`, the main file, `<folder name>.md`, `claims.md` — and ends per `references/finalize.md`.
 
 | Intent | What it does | Load |
 | --- | --- | --- |
@@ -79,11 +80,11 @@ When invoked headless, do not ask. A codebase ask (step 4) is reported as `"inte
   "intent": "run",
   "type": "market",
   "report": "{doc_workspace}/<folder name>.md",
-  "memlog": "{doc_workspace}/.memlog.md",
+  "claims_file": "{doc_workspace}/claims.md",
   "claims": {"verified": 12, "unverified": 3, "overturned": 0},
   "open_questions": [],
   "external_handoffs": []
 }
 ```
 
-Omit keys for artifacts not produced; the `claims` counts come from `uv run {skill-root}/scripts/recon_kit.py tally {doc_workspace}/.memlog.md`, never hand-counted: copy its `claims` object as it prints. Draft adds `"brief"`; process adds `"imports"`; refresh replaces `claims` scope with the refresh set plus a `deltas` array; codebase adds no key: a proposed ADR left standing and the next ask its `## Open questions` names go in `open_questions`. With `output_format = "auto"`, headless runs produce no briefing; add `"briefing"` when rendered.
+Omit keys for artifacts not produced; the `claims` counts come from `uv run "{skill-root}/scripts/recon_kit.py" --project-root "{project-root}" tally "{doc_workspace}/claims.md"`, never hand-counted: copy its `claims` object as it prints. Draft adds `"brief"`; process adds `"imports"`; refresh replaces `claims` scope with the refresh set plus a `deltas` array; codebase adds no key: a proposed ADR left standing and the next ask its `## Open questions` names go in `open_questions`. With `output_format = "auto"`, headless runs produce no briefing; add `"briefing"` when rendered.

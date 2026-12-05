@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # /// script
 # requires-python = ">=3.11"
+# dependencies = ["pyyaml>=6.0.2,<7"]
 # ///
 """Report or remove the v6 traces in `_bmad/` that v7 does not read, or fold pre-release spec folders.
 
@@ -21,16 +22,21 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import contextlib
 import datetime
 import importlib.util
+import itertools
 import os
 import re
 import shutil
+import stat
 import sys
 import tomllib
 from pathlib import Path, PurePosixPath
 
 sys.dont_write_bytecode = True
+
+import frontmatter  # noqa: E402
 
 
 def _load_setup():
@@ -43,6 +49,7 @@ def _load_setup():
 
 _setup = _load_setup()
 Installation = _setup.Installation
+RESERVED_CUSTOM_FILES = _setup.RESERVED_CUSTOM_FILES
 Retirement = _setup.Retirement
 TABLE_HEADER = _setup.TABLE_HEADER
 TEAM_CONFIG = _setup.TEAM_CONFIG
@@ -50,13 +57,20 @@ USER_CONFIG = _setup.USER_CONFIG
 _MISSING = _setup._MISSING
 discover_installation = _setup.discover_installation
 header_path = _setup.header_path
+is_link = _setup.is_link
 lookup = _setup.lookup
 present = _setup.present
 reject_unusable_bmad = _setup.reject_unusable_bmad
 render_toml = _setup.render_toml
 retired_skills = _setup.retired_skills
 retirement_report = _setup.retirement_report
+rmtree_force = _setup.rmtree_force
+skill_folders = _setup.skill_folders
+unlink_force = _setup.unlink_force
+write_force = _setup.write_force
+encode_like = _setup.encode_like
 write_text = _setup.write_text
+
 
 # Traces the classic installer leaves under _bmad.
 LEGACY_LEFTOVERS = (
@@ -98,9 +112,9 @@ RETIRED_CUSTOM_KEYS = {
     ),
 }
 RETIRED_CUSTOM_NOTE = (
-    "{file}: {keys} are keys of retired skills and were dropped; bmad-agent-po reads ticket_template, "
-    "the one template for an initiative, epic or story, and <capability>_after (spec_after, tickets_after, ...) "
-    "in place of on_complete."
+    "{file}: {keys} are keys of retired skills and were dropped; bmad-agent-po reads initiative_ticket_template, "
+    "epic_ticket_template, and story_ticket_template (or ticket_template as a legacy single-template override for "
+    "all altitudes), and <capability>_after (spec_after, tickets_after, ...) in place of on_complete."
 )
 # `[workflow]` keys of the retired skills that the agent reads under `[agent]`; they move there, values kept.
 MOVED_CUSTOM_KEYS = {
@@ -131,7 +145,7 @@ def stale_config_keys(project_root: Path) -> list[tuple[str, tuple[str, ...]]]:
         if path.is_symlink() or not path.is_file() or not inside_bmad(path, project_root):
             continue
         try:
-            data = tomllib.loads(path.read_text(encoding="utf-8"))
+            data = tomllib.loads(path.read_text(encoding="utf-8-sig"))
         except (OSError, UnicodeError, tomllib.TOMLDecodeError):
             continue
         stale += [(relative, key) for key in V6_KEYS if lookup(data, key) is not _MISSING]
@@ -152,7 +166,7 @@ def stale_custom_keys(project_root: Path, retirement: Retirement) -> list[tuple[
             if path.is_symlink() or not path.is_file() or not inside_bmad(path, project_root):
                 continue
             try:
-                data = tomllib.loads(path.read_text(encoding="utf-8"))
+                data = tomllib.loads(path.read_text(encoding="utf-8-sig"))
             except (OSError, UnicodeError, tomllib.TOMLDecodeError):
                 continue
             stale += [
@@ -179,18 +193,31 @@ def custom_key_notes(stale: list[tuple[str, tuple[str, ...]]]) -> list[str]:
 
 
 def unused_customizations(project_root: Path, installation: Installation, retirement: Retirement) -> list[str]:
-    """`_bmad/custom/` files of skills that are not installed. Files setup is about to rename are not unused."""
+    """`_bmad/custom/` files of skills that are not installed. Files setup is about to rename are not unused.
+
+    Installed means present in the active roots or in any `.<tool>/skills` of the project: a teammate's tool may
+    load a skill this host does not, and its customization is shared through the repository."""
     custom = project_root / "_bmad" / "custom"
-    if custom.is_symlink() or not custom.is_dir():
+    if is_link(custom) or not custom.is_dir() or not inside_bmad(custom, project_root):
         return []
     moving = {old for old, _new in (*retirement.renames, *retirement.unmoved)}
+    installed = set(installation.folders)
+    for folder in skill_folders(project_root, installation):
+        try:
+            installed.update(entry.name for entry in folder.iterdir() if entry.is_dir())
+        except OSError:
+            continue
     unused: list[str] = []
     for path in sorted(custom.iterdir(), key=lambda entry: entry.name):
+        if is_link(path):
+            continue
         name = path.name
+        if name in RESERVED_CUSTOM_FILES:
+            continue
         stem = name.removesuffix(".toml").removesuffix(".user")
         if not name.startswith("bmad-") or not name.endswith(".toml") or name in moving:
             continue
-        if stem not in installation.folders:
+        if stem not in installed:
             unused.append(name)
     return unused
 
@@ -230,7 +257,7 @@ def clean(project_root: Path, skill_root: Path, *, roots: tuple[Path, ...] = ())
     removed = [(file, key) for file, key in stale if (file, key) not in moved]
     edits = {
         relative: text_without_keys(
-            (project_root / relative).read_text(encoding="utf-8"),
+            (project_root / relative).read_text(encoding="utf-8-sig"),
             [key for file, key in removed if file == relative],
             [key for file, key in moved if file == relative],
         )
@@ -243,30 +270,57 @@ def clean(project_root: Path, skill_root: Path, *, roots: tuple[Path, ...] = ())
         "removed_keys": [],
         "moved_keys": [],
         "removed_customizations": [],
+        "not_removed": [],
         "notes": [],
     }
     if not (leftovers or stale or unused):
         return report
     backup = backup_bmad(project_root)
     report["backup"] = backup.relative_to(project_root).as_posix()
+    removed_files: list[str] = []
+    removed_customizations: list[str] = []
+    not_removed: list[dict[str, str]] = []
     for relative in leftovers:
         path = bmad.joinpath(*PurePosixPath(relative).parts)
-        if path.is_dir() and not path.is_symlink():
-            shutil.rmtree(path)
-        else:
-            path.unlink()
-        prune_empty_parents(path.parent, bmad)
+        try:
+            if path.is_dir() and not is_link(path):
+                rmtree_force(path)
+            else:
+                unlink_force(path)
+        except OSError as error:
+            not_removed.append({"file": f"_bmad/{relative}", "error": str(error)})
+            continue
+        removed_files.append(f"_bmad/{relative}")
+        with contextlib.suppress(OSError):
+            prune_empty_parents(path.parent, bmad)
+    succeeded_files: set[str] = set()
     for relative, text in edits.items():
-        write_text(project_root / relative, text)
+        try:
+            write_force(project_root / relative, text)
+        except OSError as error:
+            not_removed.append({"file": relative, "error": str(error)})
+        else:
+            succeeded_files.add(relative)
     for name in unused:
-        (bmad / "custom" / name).unlink()
-    report["removed_files"] = [f"_bmad/{relative}" for relative in leftovers]
-    report["removed_keys"] = [{"file": relative, "key": ".".join(path)} for relative, path in removed]
-    report["moved_keys"] = [
-        {"file": relative, "key": ".".join(path), "to": f"agent.{path[-1]}"} for relative, path in moved
+        target = bmad / "custom" / name
+        try:
+            unlink_force(target)
+        except OSError as error:
+            not_removed.append({"file": f"_bmad/custom/{name}", "error": str(error)})
+        else:
+            removed_customizations.append(f"_bmad/custom/{name}")
+    report["removed_files"] = removed_files
+    report["removed_keys"] = [
+        {"file": relative, "key": ".".join(path)} for relative, path in removed if relative in succeeded_files
     ]
-    report["removed_customizations"] = [f"_bmad/custom/{name}" for name in unused]
-    report["notes"] = custom_key_notes(custom_keys)
+    report["moved_keys"] = [
+        {"file": relative, "key": ".".join(path), "to": f"agent.{path[-1]}"}
+        for relative, path in moved
+        if relative in succeeded_files
+    ]
+    report["removed_customizations"] = removed_customizations
+    report["not_removed"] = not_removed
+    report["notes"] = custom_key_notes([(file, key) for file, key in custom_keys if file in succeeded_files])
     return report
 
 
@@ -274,16 +328,36 @@ def backup_bmad(project_root: Path) -> Path:
     """Copy `_bmad/` into a new `.v6-v7-migration-backup-<datetime>/`, which the method migration reuses.
     Its `.gitignore` keeps the copy, personal settings included, out of every commit."""
     now = datetime.datetime.now()
-    backup = project_root / f"{BACKUP_PREFIX}{now:%Y%m%d-%H%M}"
-    if present(backup):
-        backup = project_root / f"{BACKUP_PREFIX}{now:%Y%m%d-%H%M%S}"
-    shutil.copytree(project_root / "_bmad", backup / "_bmad", symlinks=True)
+    base = f"{BACKUP_PREFIX}{now:%Y%m%d-%H%M%S}"
+    names = itertools.chain((f"{BACKUP_PREFIX}{now:%Y%m%d-%H%M}", base), (f"{base}-{n}" for n in itertools.count(1)))
+    for name in names:
+        backup = project_root / name
+        try:
+            backup.mkdir()  # exclusive, so a run that overlaps another never shares, or removes, its backup
+        except FileExistsError:
+            continue
+        break
+    # The ignore file goes first, so even a copy that fails partway is never committed.
     write_text(backup / ".gitignore", "*")
+    try:
+        shutil.copytree(project_root / "_bmad", backup / "_bmad", symlinks=True)
+    except (OSError, shutil.Error) as error:
+        failures = error.args[0] if isinstance(error, shutil.Error) and error.args else None
+        cause = f"{failures[0][0]}: {failures[0][2]}" if isinstance(failures, list) and failures else error
+        # The copy goes before the ignore file, so a removal that stops partway leaves nothing unignored.
+        try:
+            if present(backup / "_bmad"):
+                rmtree_force(backup / "_bmad")
+            rmtree_force(backup)
+            left = ""
+        except OSError:
+            left = f"; the partial copy left in {backup.name}/ is ignored by git and can be deleted"
+        raise Exception(f"could not back up _bmad/ ({cause}); nothing was removed{left}") from error
     return backup
 
 
 def prune_empty_parents(folder: Path, stop: Path) -> None:
-    while folder != stop and folder.is_dir() and not folder.is_symlink() and not any(folder.iterdir()):
+    while folder != stop and folder.is_dir() and not is_link(folder) and not any(folder.iterdir()):
         folder.rmdir()
         folder = folder.parent
 
@@ -384,12 +458,15 @@ def lines_without_key(lines: list[str], table: tuple[str, ...], leaf: str) -> li
 # and companions. The ticket file is the spec now, so the folder folds into the ticket that holds it.
 
 MEMLOG = ".memlog.md"
+# Files the operating system writes into any folder and writes again: not the user's, so a fold drops them.
+OS_JUNK = {".ds_store", "thumbs.db", "desktop.ini"}
 SPEC_FOLDER = re.compile(r"\Aspec-(?P<slug>[A-Za-z0-9][A-Za-z0-9._-]*)\Z")
 CAP_ID = re.compile(r"\bCAP-(\d+)\b")
-R_LINE = re.compile(r"^\s*-\s+R(\d+)\b", re.MULTILINE)
-R_SOURCE = re.compile(r"^- R\d+ \((.*?)\)", re.MULTILINE)
+R_LINE = re.compile(r"^\s*(?:-\s+)?R(\d+)\b", re.MULTILINE)
+R_SOURCE = re.compile(r"^(?:- )?R\d+ \((.*?)\)", re.MULTILINE)
 CAPABILITY = re.compile(r"\A-\s+\*\*(CAP-(\d+))\*\*\s*(.*)\Z")
 CAPABILITY_FIELD = re.compile(r"\A\s+-\s+\*\*(intent|success):\*\*\s*(.*)\Z")
+LIST_ITEM = re.compile(r"\A\s*(?:[-*+]|\d+[.)])\s+")
 HEADING = re.compile(r"(?m)^## (.+?)\s*$")
 SECTION_ORDER = (
     "Description",
@@ -411,6 +488,9 @@ def fold_specs(project_root: Path, store: Path) -> dict[str, object]:
     if not store.is_dir():
         raise Exception(f"{store} is not a folder")
     report: dict[str, object] = {"mode": "fold-specs", "folded": [], "problems": []}
+    for stranded in stranded_folds(store):
+        rel = relative(stranded, project_root)
+        report["problems"].append({"spec": rel, "problem": f"leftover staging folder from an interrupted fold: {rel}"})
     for folder in spec_folders(store):
         try:
             report["folded"].append(fold_spec(project_root, store, folder))
@@ -423,13 +503,28 @@ class FoldProblem(Exception):
     pass
 
 
+def is_spec_folder(path: Path) -> bool:
+    return bool(SPEC_FOLDER.match(path.name)) and (path / f"{path.name}.md").is_file()
+
+
+def stranded_folds(store: Path) -> list[Path]:
+    found: list[Path] = []
+    for current, dirs, _files in os.walk(store):
+        for name in sorted(dirs):
+            if name.startswith(".folding-"):
+                found.append(Path(current) / name)
+        dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d not in UNTOUCHED_FOLDERS)
+    return sorted(found, key=lambda path: (len(path.parts), path.as_posix()))
+
+
 def spec_folders(store: Path) -> list[Path]:
     found: list[Path] = []
     for current, dirs, _files in os.walk(store):
         dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d not in UNTOUCHED_FOLDERS)
         for name in dirs:
-            if SPEC_FOLDER.match(name) and (Path(current) / name / f"{name}.md").is_file():
-                found.append(Path(current) / name)
+            candidate = Path(current) / name
+            if is_spec_folder(candidate):
+                found.append(candidate)
     return sorted(found, key=lambda path: (len(path.parts), path.as_posix()))
 
 
@@ -440,7 +535,17 @@ def relative(path: Path, root: Path) -> str:
 
 def fold_spec(project_root: Path, store: Path, folder: Path) -> dict[str, object]:
     slug = SPEC_FOLDER.match(folder.name)["slug"]
-    spec = parse_spec(read_for_fold(folder / f"{folder.name}.md", project_root))
+    spec_path = folder / f"{folder.name}.md"
+    spec = parse_spec(yaml_checked(read_for_fold(spec_path, project_root), spec_path, project_root))
+    if spec["duplicate_capabilities"] is not None:
+        raise FoldProblem(
+            f"{relative(spec_path, project_root)} defines CAP-{spec['duplicate_capabilities']} more than once"
+        )
+    if spec["unparsed_capabilities"]:
+        raise FoldProblem(
+            f"{relative(spec_path, project_root)} has Capabilities entries that did not parse as CAP-<n>: "
+            f"{spec['unparsed_capabilities']!r}"
+        )
     loose = folder.parent == store
     if loose:
         home = store / "backlog"
@@ -452,24 +557,23 @@ def fold_spec(project_root: Path, store: Path, folder: Path) -> dict[str, object
         ticket = home / f"{home.name}.md"
         if not ticket.is_file():
             raise FoldProblem("not inside a ticket folder (one holding a same-named .md) and not at the root")
+    # Everything else moves, hidden and .tmp files too: the folder is removed after, so what stays is lost.
     moving = [
         path
         for path in sorted(folder.iterdir(), key=lambda p: p.name)
-        if path.name not in (f"{folder.name}.md", MEMLOG)
-        and not path.name.endswith(".tmp")
-        and not path.name.startswith(".")
+        if path.name not in (f"{folder.name}.md", MEMLOG) and path.name.lower() not in OS_JUNK
     ]
     taken = [path.name for path in moving if (home / path.name).exists()]
     if taken:
         raise FoldProblem(f"{', '.join(taken)} already exist(s) beside the ticket")
 
-    existing = read_for_fold(ticket, project_root) if ticket.is_file() else ""
+    existing = yaml_checked(read_for_fold(ticket, project_root), ticket, project_root) if ticket.is_file() else ""
     existing_requirements = section_body(existing, "Requirements")
     offset = max((int(n) for n in R_LINE.findall(existing_requirements)), default=0)
     ids = {f"CAP-{n}": f"R{n + offset}" for n in spec["capabilities"]}
 
     def map_cap(match: re.Match[str]) -> str:
-        return f"R{int(match.group(1)) + offset}"
+        return ids.get(f"CAP-{int(match.group(1))}", match.group(0))
 
     def map_caps(text: str) -> str:
         """CAP ids mapped everywhere but inside a Requirements line's parentheses, where they are a folded spec's source ids."""
@@ -514,16 +618,43 @@ def fold_spec(project_root: Path, store: Path, folder: Path) -> dict[str, object
         changed = rebase_links(text, path, folder, home, ticket)
         if changed != text:
             writes[path] = changed
-    for path in cap_scope(home, folder, moving) if not loose else companion_files(moving):
+    if not loose and ids:
+        # An id a sibling spec also defines is ambiguous where the two share scope, so a citation of it stops the fold.
+        for sibling in sorted(p for p in home.iterdir() if p != folder and is_spec_folder(p)):
+            theirs_path = sibling / f"{sibling.name}.md"
+            theirs_text = yaml_checked(read_for_fold(theirs_path, project_root), theirs_path, project_root)
+            theirs_spec = parse_spec(theirs_text)
+            if theirs_spec["duplicate_capabilities"] is not None:
+                raise FoldProblem(
+                    f"{sibling.name} defines CAP-{theirs_spec['duplicate_capabilities']} more than once; "
+                    f"fix it before folding {folder.name}"
+                )
+            if theirs_spec["unparsed_capabilities"]:
+                raise FoldProblem(
+                    f"{sibling.name} has unparsed capabilities ({theirs_spec['unparsed_capabilities']!r}); "
+                    f"fix it before folding {folder.name}"
+                )
+            theirs = theirs_spec["capabilities"]
+            shared = ids.keys() & {f"CAP-{n}" for n in theirs}
+            for path in cap_scope(home, []) if shared else []:
+                text = R_SOURCE.sub("", writes[path] if path in writes else read_for_fold(path, project_root))
+                if ambiguous := shared & {f"CAP-{int(match.group(1))}" for match in CAP_ID.finditer(text)}:
+                    raise FoldProblem(
+                        f"{', '.join(sorted(ambiguous))} defined by both {folder.name} and {sibling.name} "
+                        f"and cited in {relative(path, project_root)}"
+                    )
+    for path in cap_scope(home, moving) if not loose else companion_files(moving):
         text = writes[path] if path in writes else read_for_fold(path, project_root)
         changed = map_caps(text)
         if changed != text:
             writes[path] = changed
+    if is_link(ticket):
+        raise FoldProblem(f"{relative(ticket, project_root)} is a symlink or junction")
     for path in (home / MEMLOG, folder / MEMLOG):
+        if is_link(path):
+            raise FoldProblem(f"{relative(path, project_root)} is a symlink or junction")
         if path.is_file():
             read_for_fold(path, project_root)
-    for path, text in writes.items():
-        path.write_text(text, encoding="utf-8")
     rewritten = [relative(path, project_root) for path in writes]
 
     references, unresolved = companion_references(spec["companions"], folder, home, project_root, store)
@@ -534,7 +665,7 @@ def fold_spec(project_root: Path, store: Path, folder: Path) -> dict[str, object
         text = story_text(spec, home, slug, requirements, references, sources, companions)
     else:
         text = folded_ticket_text(
-            ticket.read_text(encoding="utf-8"),
+            writes[ticket] if ticket in writes else ticket.read_text(encoding="utf-8-sig"),
             ticket,
             spec,
             requirements,
@@ -543,30 +674,72 @@ def fold_spec(project_root: Path, store: Path, folder: Path) -> dict[str, object
             companions,
             replace_requirements,
         )
-    home.mkdir(parents=True, exist_ok=True)
-    write_text(ticket, text)
-
+    # The folder moves to a hidden name before anything is written: on Windows a file in it that another program
+    # holds open stops the fold here, with the store untouched.
+    staged = folder.with_name(f".folding-{folder.name}-{os.urandom(4).hex()}")
+    try:
+        os.rename(folder, staged)
+    except OSError as error:
+        raise FoldProblem(f"cannot move {folder.name} (a file in it may be open): {error}") from error
     memlog = home / MEMLOG
-    spec_memlog = folder / MEMLOG
-    if spec_memlog.is_file():
-        if memlog.is_file():
-            append_text(memlog, memlog_body(spec_memlog))
-            spec_memlog.unlink()
-        else:
-            shutil.move(spec_memlog, memlog)
-    elif not memlog.is_file():
-        write_text(memlog, f"---\ntopic: {spec['title']}\nupdated: {datetime.datetime.now():%Y-%m-%dT%H:%M}\n---\n")
-    entries = [f"- (note) {name}, from {folder.name}: {value}" for name, value in spec["kept"]]
-    entries.append(
-        f"- (event) folded {folder.name}/ into {ticket.name}"
-        + ("; " + ", ".join(f"{old} is {new}" for old, new in ids.items()) if ids else "")
-    )
-    append_text(memlog, "\n".join(entries) + "\n")
+    written = False
+    ticket_written = False
+    try:
+        for path, changed in writes.items():
+            at_stage = staged / path.relative_to(folder) if path.is_relative_to(folder) else path
+            write_force(at_stage, changed, ensure_newline=False)
+            if not path.is_relative_to(folder):
+                written = True
+        home.mkdir(parents=True, exist_ok=True)
+        write_force(ticket, text)
+        written = True
+        ticket_written = True
 
-    for path in moving:
-        shutil.move(path, home / path.name)
-    (folder / f"{folder.name}.md").unlink()
-    shutil.rmtree(folder)
+        spec_memlog = staged / MEMLOG
+        if spec_memlog.is_file():
+            if memlog.is_file():
+                append_force(memlog, memlog_body(spec_memlog))
+            else:
+                os.rename(spec_memlog, memlog)
+        elif not memlog.is_file():
+            write_force(
+                memlog,
+                frontmatter.dump({"topic": spec["title"], "updated": f"{datetime.datetime.now():%Y-%m-%dT%H:%M}"}),
+            )
+        entries = [f"- (note) {name}, from {folder.name}: {value}" for name, value in spec["kept"]]
+        entries.append(
+            f"- (event) folded {folder.name}/ into {ticket.name}"
+            + ("; " + ", ".join(f"{old} is {new}" for old, new in ids.items()) if ids else "")
+        )
+        append_force(memlog, "\n".join(entries) + "\n")
+
+        for path in moving:
+            os.rename(staged / path.name, home / path.name)
+        # What is left (the spec, its memlog, .tmp and hidden files) goes, read-only files included.
+        rmtree_force(staged)
+    except BaseException as error:
+        if not written and staged.exists() and not folder.exists():
+            try:
+                os.rename(staged, folder)
+            except OSError as restore_error:
+                raise OSError(
+                    f"fold failed and could not restore {relative(staged, project_root)} to {folder.name}: "
+                    f"{restore_error}"
+                ) from error
+            raise
+        if written and staged.exists():
+            if ticket_written:
+                with contextlib.suppress(OSError):
+                    unlink_force(staged / f"{folder.name}.md")
+                raise OSError(
+                    f"fold failed after writing {relative(ticket, project_root)}; "
+                    f"leftovers remain in {relative(staged, project_root)}: {error}"
+                ) from error
+            raise OSError(
+                f"fold failed after rewriting references before writing {relative(ticket, project_root)}; "
+                f"spec is preserved in {relative(staged, project_root)}: {error}"
+            ) from error
+        raise
     return {
         "spec": relative(folder, project_root),
         "ticket": relative(ticket, project_root),
@@ -629,9 +802,18 @@ def rebase_links(text: str, file: Path, folder: Path, home: Path, ticket: Path) 
 
 def read_for_fold(path: Path, project_root: Path) -> str:
     try:
-        return path.read_text(encoding="utf-8")
+        return path.read_text(encoding="utf-8-sig")
     except (OSError, UnicodeError) as error:
         raise FoldProblem(f"{relative(path, project_root)} cannot be read: {error}") from error
+
+
+def yaml_checked(text: str, path: Path, project_root: Path) -> str:
+    """`text`, once its frontmatter reads as YAML, so a bad one stops the fold before anything changes."""
+    try:
+        frontmatter.load(split_frontmatter(text)[0])
+    except ValueError as error:
+        raise FoldProblem(f"{relative(path, project_root)} has invalid frontmatter: {error}") from error
+    return text
 
 
 def text_files(root: Path, *, skip: tuple[Path, ...] = ()) -> list[Path]:
@@ -652,22 +834,21 @@ def companion_files(moving: list[Path]) -> list[Path]:
     return files
 
 
-def cap_scope(home: Path, folder: Path, moving: list[Path]) -> list[Path]:
-    """Where a spec's `CAP` ids are cited: the ticket folder and its children, except a child container with a
-    spec of its own, folded or not, whose own fold maps its ids; only that child's ticket file, which cites the
-    parent's, is in."""
+def cap_scope(home: Path, moving: list[Path]) -> list[Path]:
+    """Where a spec's `CAP` ids are cited: the ticket folder and its children, except spec folders, the one folding
+    and its siblings alike, and a child container with a spec of its own, folded or not, whose own fold maps its ids;
+    only that child's ticket file, which cites the parent's, is in."""
     files: list[Path] = []
     for current, dirs, names in os.walk(home):
         here = Path(current)
-        if here == folder:
-            dirs[:] = []
-            continue
         files += [here / f for f in sorted(names) if f.endswith(TEXT_SUFFIXES) and not f.startswith(".")]
         kept: list[str] = []
         for d in sorted(dirs):
             if d.startswith(".") or d in UNTOUCHED_FOLDERS:
                 continue
             child = here / d
+            if is_spec_folder(child):
+                continue
             if has_own_spec(child):
                 files.append(child / f"{d}.md")
                 continue
@@ -680,9 +861,9 @@ def has_own_spec(child: Path) -> bool:
     ticket = child / f"{child.name}.md"
     if not ticket.is_file():
         return False
-    if any(SPEC_FOLDER.match(p.name) and (p / f"{p.name}.md").is_file() for p in child.iterdir() if p.is_dir()):
+    if any(is_spec_folder(p) for p in child.iterdir()):
         return True
-    requirements = section_body(ticket.read_text(encoding="utf-8"), "Requirements")
+    requirements = section_body(ticket.read_text(encoding="utf-8-sig"), "Requirements")
     return any(CAP_ID.search(span.group(1)) for span in R_SOURCE.finditer(requirements))
 
 
@@ -694,18 +875,28 @@ def parse_spec(text: str) -> dict[str, object]:
     current: dict[str, str] | None = None
     key = "rest"
     blocks: list[tuple[int, dict[str, str]]] = []
-    for line in sections.get("capabilities", "").splitlines():
+    cap_section = sections.get("capabilities", "")
+    cap_clean = re.sub(r"<!--.*?-->", "", cap_section, flags=re.DOTALL)
+    seen_caps: set[int] = set()
+    duplicate_cap: int | None = None
+    unparsed_line = ""
+    for line in cap_clean.splitlines():
         if match := CAPABILITY.match(line):
+            number = int(match.group(2))
+            if number in seen_caps and duplicate_cap is None:
+                duplicate_cap = number
+            seen_caps.add(number)
             current, key = {"rest": match.group(3).strip()}, "rest"
-            blocks.append((int(match.group(2)), current))
+            blocks.append((number, current))
         elif current is not None and (field := CAPABILITY_FIELD.match(line)):
             key = field.group(1)
             current[key] = field.group(2).strip()
-        elif current is not None and line.strip():
-            # A wrapped line continues the field above it; another bullet does not.
-            if line.lstrip().startswith("- "):
-                key = "rest"
-            current[key] = f"{current.get(key, '')} {line.strip()}".strip()
+        elif line.strip():
+            if current is None or LIST_ITEM.match(line) or "**CAP-" in line:
+                if not unparsed_line:
+                    unparsed_line = line.strip()
+            else:
+                current[key] = f"{current.get(key, '')} {line.strip()}".strip()
     for number, block in blocks:
         intent, success = block.get("intent", ""), block.get("success", "")
         line = intent or block["rest"]
@@ -718,6 +909,8 @@ def parse_spec(text: str) -> dict[str, object]:
         "companions": frontmatter_list(meta, "companions"),
         "sources": frontmatter_list(meta, "sources"),
         "capabilities": capabilities,
+        "unparsed_capabilities": unparsed_line,
+        "duplicate_capabilities": duplicate_cap,
         "constraints": bullets(sections.get("constraints", "")),
         "non_goals": bullets(sections.get("non-goals", "")),
         "assumptions": bullets(sections.get("assumptions", "")),
@@ -733,32 +926,19 @@ def prose(section: str) -> str:
     return " ".join(line[2:].strip() if line.startswith("- ") else line for line in lines)
 
 
-def split_frontmatter(text: str) -> tuple[list[str], str]:
-    lines = text.splitlines()
-    if not lines or lines[0].strip() != "---":
-        return [], text
-    end = next((i for i in range(1, len(lines)) if lines[i].strip() == "---"), None)
-    if end is None:
-        return [], text
-    return lines[1:end], "\n".join(lines[end + 1 :])
+def split_frontmatter(text: str) -> tuple[str, str]:
+    """The YAML text and the body's lines joined by newlines; no frontmatter is empty YAML."""
+    try:
+        meta, body = frontmatter.split(text)
+    except ValueError:
+        return "", text
+    return meta, "\n".join(body.splitlines())
 
 
-def frontmatter_list(meta: list[str], key: str) -> list[str]:
-    """`key: [a, b]`, or `key:` followed by `- a` lines. Comments after the value are dropped."""
-    items: list[str] = []
-    for index, line in enumerate(meta):
-        if not re.match(rf"\A{re.escape(key)}\s*:", line):
-            continue
-        value = line.split(":", 1)[1].split("#", 1)[0].strip()
-        if value.startswith("["):
-            items = [item.strip().strip("'\"") for item in value.strip("[]").split(",")]
-        else:
-            for following in meta[index + 1 :]:
-                if not following.lstrip().startswith("- "):
-                    break
-                items.append(following.lstrip()[2:].split("#", 1)[0].strip().strip("'\""))
-        break
-    return [item for item in items if item]
+def frontmatter_list(meta: str, key: str) -> list[str]:
+    """The items of list `key`, as text."""
+    value = frontmatter.load(meta).get(key) or []
+    return [item for item in (value if isinstance(value, list) else [value]) if item]
 
 
 def bullets(section: str) -> list[str]:
@@ -853,31 +1033,15 @@ def folded_ticket_text(
         [f"- Assumption: {line}" for line in spec["assumptions"]]
         + [f"- Open question: {line}" for line in spec["questions"]],
     )
-    meta = with_list(meta, "sources", sources)
-    meta = with_list(meta, "companions", companions)
-    if any(re.match(r"\Atype\s*:\s*initiative\b", line) for line in meta):
-        meta = [line for line in meta if not re.match(r"\Acovers\s*:", line)]
-    front = "---\n" + "\n".join(meta) + "\n---\n" if meta else ""
+    lists = {"sources": sources, "companions": companions}
+    updates = {key: list(dict.fromkeys(frontmatter_list(meta, key) + items)) for key, items in lists.items() if items}
+    remove = ("covers",) if frontmatter.load(meta).get("type") == "initiative" else ()
+    try:
+        meta = frontmatter.set_fields(meta, updates, remove)
+    except ValueError as error:
+        raise FoldProblem(f"{ticket.name}: {error}") from error
+    front = f"---\n{meta}---\n" if meta else ""
     return front + join_sections(head, sections)
-
-
-def with_list(meta: list[str], key: str, items: list[str]) -> list[str]:
-    """The frontmatter with `key` holding its existing items plus `items`, the line added after `sources:` or at the end."""
-    if not items:
-        return meta
-    index = next((i for i, line in enumerate(meta) if re.match(rf"\A{key}\s*:", line)), None)
-    merged = list(dict.fromkeys((frontmatter_list(meta, key) if index is not None else []) + items))
-    line = f"{key}: [{', '.join(merged)}]"
-    if index is not None:
-        # A block list's `- item` lines go with the key line they continue.
-        end = index + 1
-        while end < len(meta) and meta[end].lstrip().startswith("- "):
-            end += 1
-        return [*meta[:index], line, *meta[end:]]
-    after = next((i for i, line in enumerate(meta) if re.match(r"\Asources\s*:", line)), None)
-    if after is None or key == "sources":
-        return [*meta, line]
-    return [*meta[: after + 1], line, *meta[after + 1 :]]
 
 
 def story_text(
@@ -889,35 +1053,38 @@ def story_text(
     sources: list[str],
     companions: list[str],
 ) -> str:
-    used = [
-        int(match.group(1))
-        for path in sorted(home.glob("*.md"))
-        if (match := re.search(r"(?m)^id:\s*(\d+)\s*$", path.read_text(encoding="utf-8")))
-    ]
+    used = []
+    for path in sorted(home.glob("*.md")):
+        try:
+            ticket_id = frontmatter.load(frontmatter.split(path.read_text(encoding="utf-8-sig"))[0]).get("id")
+        except ValueError:
+            continue
+        if isinstance(ticket_id, str) and ticket_id.isdigit():
+            used.append(int(ticket_id))
     # `next_id` at the top of the folder's tickets.toml keeps a moved-out id from being reused.
     floor = 0
     breakdown = home / "tickets.toml"
     if breakdown.is_file():
         try:
-            floor = tomllib.loads(breakdown.read_text(encoding="utf-8")).get("next_id", 0)
+            floor = tomllib.loads(breakdown.read_text(encoding="utf-8-sig")).get("next_id", 0)
         except (OSError, UnicodeError, tomllib.TOMLDecodeError):
             floor = 0
         if isinstance(floor, bool) or not isinstance(floor, int):
             floor = 0
     title = spec["title"] or slug.replace("-", " ")
-    meta = [
-        f"id: {max(max(used, default=0) + 1, floor)}",
-        "type: story",
-        f'title: "{title.replace(chr(34), chr(39))}"',
-        "parent: none",
-        "covers: []",
-        f"sources: [{', '.join(sources)}]",
-        f"companions: [{', '.join(companions)}]",
-        "after: []",
-        "refined: false",
-        "hitl: false",
-        "risk: low",
-    ]
+    meta = {
+        "id": max(max(used, default=0) + 1, floor),
+        "type": "story",
+        "title": frontmatter.Quoted(title),
+        "parent": "none",
+        "covers": [],
+        "sources": sources,
+        "companions": companions,
+        "after": [],
+        "refined": False,
+        "hitl": False,
+        "risk": "low",
+    }
     sections: list[tuple[str, str]] = [("Description", spec["why"] or title)]
     add_lines(sections, "Requirements", requirements)
     add_lines(sections, "Constraints", [f"- {line}" for line in spec["constraints"]])
@@ -929,7 +1096,7 @@ def story_text(
         [f"- Assumption: {line}" for line in spec["assumptions"]]
         + [f"- Open question: {line}" for line in spec["questions"]],
     )
-    return "---\n" + "\n".join(meta) + "\n---\n\n" + join_sections(f"# {title}", sections)
+    return frontmatter.dump(meta, flow_lists=True) + "\n" + join_sections(f"# {title}", sections)
 
 
 def companion_references(
@@ -993,18 +1160,33 @@ def rebase(item: str, folder: Path, home: Path, project_root: Path, store: Path)
 
 
 def memlog_body(path: Path) -> str:
-    _meta, body = split_frontmatter(path.read_text(encoding="utf-8"))
+    _meta, body = split_frontmatter(path.read_text(encoding="utf-8-sig"))
     body = body.strip("\n")
     return body + "\n" if body else ""
 
 
 def append_text(path: Path, text: str) -> None:
-    """Add text at the end of the file, on its own line. The memlog is append-only, so nothing above is touched."""
+    """Add text at the end of the file, on its own line, in the file's line ending. The memlog is append-only, so
+    nothing above is touched."""
     if not text:
         return
-    with path.open("r+", encoding="utf-8") as handle:
+    with path.open("r+b") as handle:
         current = handle.read()
-        handle.write(("" if not current or current.endswith("\n") else "\n") + text)
+        lead = "" if not current or current.endswith(b"\n") else "\n"
+        handle.write(encode_like(lead + text, current.removeprefix(b"\xef\xbb\xbf")))
+
+
+def append_force(path: Path, text: str) -> None:
+    """`append_text`, clearing a read-only flag on an existing regular file if needed; never chmods links."""
+    if not text:
+        return
+    try:
+        append_text(path, text)
+    except PermissionError:
+        if is_link(path) or not path.exists():
+            raise
+        os.chmod(path, os.lstat(path).st_mode | stat.S_IWRITE)
+        append_text(path, text)
 
 
 def report(project_root: Path, skill_root: Path, *, roots: tuple[Path, ...] = ()) -> dict[str, object]:
@@ -1036,15 +1218,16 @@ def main(argv: list[str] | None = None) -> int:
         _setup.print_json(fold_specs(project_root, args.fold_specs.resolve()))
         return 0
     run = clean if args.clean else report
-    _setup.print_json(run(project_root, skill_root, roots=roots))
-    return 0
+    result = run(project_root, skill_root, roots=roots)
+    _setup.print_json(result)
+    return 1 if result.get("not_removed") else 0
 
 
 if __name__ == "__main__":
     if sys.platform == "win32":
         # Piped output on Windows defaults to a legacy code page, not UTF-8.
-        sys.stdout.reconfigure(encoding="utf-8")
-        sys.stderr.reconfigure(encoding="utf-8")
+        sys.stdout.reconfigure(encoding="utf-8", errors=getattr(sys.stdout, "errors", None) or "strict")
+        sys.stderr.reconfigure(encoding="utf-8", errors=getattr(sys.stderr, "errors", None) or "strict")
     try:
         raise SystemExit(main())
     except Exception as error:

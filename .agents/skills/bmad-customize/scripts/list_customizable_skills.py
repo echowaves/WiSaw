@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # /// script
 # requires-python = ">=3.11"
+# dependencies = ["pyyaml>=6.0.2,<7"]
 # ///
 """Enumerate customizable BMad skills installed alongside this one.
 
@@ -29,16 +30,47 @@ produced.
 from __future__ import annotations
 
 import argparse
+import copy
 import json
-import re
 import sys
 import tomllib
 from pathlib import Path
 
+sys.dont_write_bytecode = True  # Keep cache files out of the installed scripts tree.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import frontmatter  # noqa: E402
+
 # Top-level TOML blocks that indicate a customization surface.
 SURFACE_KEYS = ("agent", "workflow")
+_FALLBACK_RESERVED_CUSTOM_FILES: frozenset[str] = frozenset(
+    {"config.toml", "config.user.toml", "bmad-state.user.toml", "rules.toml", "rules.user.toml"}
+)
 
-FRONTMATTER_RE = re.compile(r"^---\s*\n(.*?)\n---\s*\n", re.DOTALL)
+
+def _load_reserved_custom_files() -> frozenset[str]:
+    """Load shared `RESERVED_CUSTOM_FILES` from sibling `bmad/scripts/config_utils.py` when present."""
+    sibling_scripts = Path(__file__).resolve().parents[2] / "bmad" / "scripts"
+    if not (sibling_scripts / "config_utils.py").is_file():
+        return _FALLBACK_RESERVED_CUSTOM_FILES
+    inserted = False
+    try:
+        if str(sibling_scripts) not in sys.path:
+            sys.path.insert(0, str(sibling_scripts))
+            inserted = True
+        from config_utils import RESERVED_CUSTOM_FILES as shared_reserved
+
+        if isinstance(shared_reserved, frozenset):
+            return shared_reserved
+    except Exception:
+        pass
+    finally:
+        if inserted and sys.path and sys.path[0] == str(sibling_scripts):
+            sys.path.pop(0)
+    return _FALLBACK_RESERVED_CUSTOM_FILES
+
+
+RESERVED_CUSTOM_FILES: frozenset[str] = _load_reserved_custom_files()
 
 
 def default_skills_root() -> Path:
@@ -63,26 +95,19 @@ def read_frontmatter_description(skill_md: Path) -> str:
         text = skill_md.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
         return ""
-    m = FRONTMATTER_RE.match(text)
-    if not m:
+    try:
+        meta = frontmatter.load(frontmatter.split(text)[0])
+    except ValueError:
         return ""
-    for line in m.group(1).splitlines():
-        stripped = line.strip()
-        if stripped.startswith("description:"):
-            value = stripped[len("description:") :].strip()
-            # Strip surrounding quotes if present.
-            if (value.startswith("'") and value.endswith("'")) or (value.startswith('"') and value.endswith('"')):
-                value = value[1:-1]
-            return value
-    return ""
+    description = meta.get("description", "")
+    return description.rstrip("\n") if isinstance(description, str) else ""  # a block's final newline is not part of it
 
 
 def load_customize(toml_path: Path) -> dict | None:
     """Return the parsed TOML, or None if unreadable."""
     try:
-        with toml_path.open("rb") as f:
-            return tomllib.load(f)
-    except (OSError, tomllib.TOMLDecodeError):
+        return tomllib.loads(toml_path.read_text(encoding="utf-8-sig"))
+    except (OSError, UnicodeError, tomllib.TOMLDecodeError):
         return None
 
 
@@ -90,12 +115,14 @@ def scan_skills(
     skills_roots: list[Path],
     project_root: Path,
 ) -> dict:
-    """Scan each skills root for directories that contain a customize.toml."""
+    """Scan each skills root for customizable skills, module manifests, rules, and central config surfaces."""
     agents: list[dict] = []
     workflows: list[dict] = []
+    modules: list[dict] = []
     errors: list[str] = []
     scanned_roots: list[str] = []
     seen_names: set[str] = set()
+    seen_module_codes: set[str] = set()
     custom_dir = project_root / "_bmad" / "custom"
 
     for root in skills_roots:
@@ -105,34 +132,72 @@ def scan_skills(
         scanned_roots.append(str(root))
 
         for skill_dir in sorted(p for p in root.iterdir() if p.is_dir()):
+            skill_name = skill_dir.name
+            first_seen = skill_name not in seen_names
+
+            bmod_toml = skill_dir / "bmod.toml"
+            if first_seen and bmod_toml.is_file():
+                bmod_data = load_customize(bmod_toml)
+                if bmod_data is None:
+                    errors.append(f"failed to parse {bmod_toml}")
+                elif isinstance(bmod_data.get("bmod"), dict):
+                    bmod_table = bmod_data["bmod"]
+                    code = bmod_table.get("code")
+                    if isinstance(code, str) and code.strip() and code not in seen_module_codes:
+                        seen_module_codes.add(code)
+                        raw_defaults = bmod_table.get("config_defaults")
+                        raw_questions = bmod_table.get("config_questions")
+                        q_keys = (
+                            [
+                                q["key"]
+                                for q in raw_questions
+                                if isinstance(q, dict) and isinstance(q.get("key"), str) and q["key"]
+                            ]
+                            if isinstance(raw_questions, list)
+                            else []
+                        )
+                        modules.append(
+                            {
+                                "code": code,
+                                "name": skill_name,
+                                "manifest_path": str(bmod_toml),
+                                "defaults": copy.deepcopy(raw_defaults) if isinstance(raw_defaults, dict) else {},
+                                "question_keys": q_keys,
+                            }
+                        )
+
             customize_toml = skill_dir / "customize.toml"
             if not customize_toml.is_file():
+                if (skill_dir / "SKILL.md").is_file() or bmod_toml.is_file():
+                    seen_names.add(skill_name)
                 continue
 
             data = load_customize(customize_toml)
             if data is None:
                 errors.append(f"failed to parse {customize_toml}")
+                seen_names.add(skill_name)
                 continue
 
-            skill_name = skill_dir.name
             # If a skill with this name was already found in an earlier
             # root, skip it — roots are scanned in the order provided, so
             # the first occurrence wins.
-            if skill_name in seen_names:
+            if not first_seen:
                 continue
             seen_names.add(skill_name)
 
             description = read_frontmatter_description(skill_dir / "SKILL.md")
-            team_override = custom_dir / f"{skill_name}.toml"
-            user_override = custom_dir / f"{skill_name}.user.toml"
+            team_name = f"{skill_name}.toml"
+            user_name = f"{skill_name}.user.toml"
+            team_override = custom_dir / team_name
+            user_override = custom_dir / user_name
 
             entry_base = {
                 "name": skill_name,
                 "install_path": str(skill_dir),
                 "skills_root": str(root),
                 "description": description,
-                "has_team_override": team_override.is_file(),
-                "has_user_override": user_override.is_file(),
+                "has_team_override": team_name not in RESERVED_CUSTOM_FILES and team_override.is_file(),
+                "has_user_override": user_name not in RESERVED_CUSTOM_FILES and user_override.is_file(),
                 "team_override_path": str(team_override),
                 "user_override_path": str(user_override),
             }
@@ -151,12 +216,34 @@ def scan_skills(
                 else:
                     workflows.append(entry)
 
+    setup_config = project_root / "_bmad" / "config.toml"
+    team_central = custom_dir / "config.toml"
+    user_central = custom_dir / "config.user.toml"
+    team_rules = custom_dir / "rules.toml"
+    user_rules = custom_dir / "rules.user.toml"
+
     return {
         "project_root": str(project_root),
         "scanned_roots": scanned_roots,
         "custom_dir": str(custom_dir),
         "agents": agents,
         "workflows": workflows,
+        "modules": modules,
+        "central_config": {
+            "setup_config_path": str(setup_config),
+            "team_override_path": str(team_central),
+            "user_override_path": str(user_central),
+            "has_setup_config": setup_config.is_file(),
+            "has_team_override": team_central.is_file(),
+            "has_user_override": user_central.is_file(),
+            "setup_owned_files": ["_bmad/config.toml"],
+        },
+        "rules": {
+            "team_rules_path": str(team_rules),
+            "user_rules_path": str(user_rules),
+            "has_team_rules": team_rules.is_file(),
+            "has_user_rules": user_rules.is_file(),
+        },
         "errors": errors,
     }
 
@@ -221,6 +308,6 @@ def main(argv: list[str]) -> int:
 if __name__ == "__main__":
     if sys.platform == "win32":
         # Piped output on Windows defaults to a legacy code page, not UTF-8.
-        sys.stdout.reconfigure(encoding="utf-8")
-        sys.stderr.reconfigure(encoding="utf-8")
+        sys.stdout.reconfigure(encoding="utf-8", errors=getattr(sys.stdout, "errors", None) or "strict")
+        sys.stderr.reconfigure(encoding="utf-8", errors=getattr(sys.stderr, "errors", None) or "strict")
     sys.exit(main(sys.argv[1:]))

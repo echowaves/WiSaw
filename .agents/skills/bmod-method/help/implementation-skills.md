@@ -1,18 +1,24 @@
-# Implementation skills in detail
+---
+title: "Implementation Skills in Detail"
+when: "bmad-build: 60s preamble, contracts, ACs, REPLAN"
+tags: [implementation, bmad-build, amelia, micro-preamble, contracts, replan, refined-story]
+related: [method/review-choices, method/ticketing-and-epics]
+---
 
-Read this when the question is about `bmad-build` or `bmad-build-auto`. For running stories without a human, see `help/unattended-builds.md`.
+# Implementation Skills in Detail
 
-**`bmad-build`** — one session of delivery: clarifies intent, plans, implements, reviews, and presents a commit.
-- Takes: free text however brief; a ticket from the tree, named by a ref such as `1.2`, its file, or its title; nothing, for the next ready ticket of the active initiative; a plan to resume; any other file as intent; or the recent conversation. With a ticket it reads the entry, its epic file and any story file in full, and opens a companion only where the ticket points; the PRD and UX are not build input.
-- Pick when: any feature, story, bug fix, or meaningful change. It is the default, and risky or foundational stories belong here because a human approves the plan.
-- Not when: typo-level or config edits, or edits the user is directing line by line.
-- Size: one session is one goal, roughly 500 changed lines, not counting tests, in a handful of files. Start it in a fresh chat.
-- Its review: built in and done by agents. By default it runs a quick review with one lens; a thorough review runs four independent lenses. The user can say `none`, `quick`, or `thorough` in the request; `thorough` suits a change that is unusually risky or makes many design decisions. It fixes clear findings itself and returns to the human when intent is in doubt. It commits and never pushes.
-- Writes: a ticket's plan beside `tickets.toml`, or in `backlog/` for a backlog ticket, at the path `tickets.py find` returns, with `ticket` and a `status` it moves as far as `built`; the user marks the ticket done. Other work gets `{output_folder}/{active_initiative}/plan-<slug>.md`. Deferred goals go in `{output_folder}/{active_initiative}/deferred-work.md`. With no initiative active, both go in `{output_folder}/`.
+`bmad-build` delivers one bounded story/change per session: clarifies intent, plans, implements, reviews, and commits locally (never pushes).
 
-**`bmad-build-auto`** — one unattended build of one ticket, for a loop or script that dispatches it.
-- Do not offer it for attended work. It never asks: anything unclear halts it as `blocked` with a named reason written into the plan. It needs subagents. Its input is a ticket from the tree, one run per ticket; free text or an intent file also work. Where version control is present it also needs a clean working tree on a branch that fits the work.
-- Fits when: decisions and patterns are stable and the tickets are well specified.
-- Writes: the same plans as `bmad-build`.
+## Inputs & contract loading
 
-A significant midstream change, such as a technical limit, a new or misread requirement, a pivot, or a failed approach, means talking to Sofia the Product Owner (`bmad-agent-po`, `help/planning-skills.md`) to replan: "this changed, what now". She reads the ticket tree, proposes the path (adjust, roll back, or cut scope), updates the ticket's Requirements when what is required changed, re-slices or drops the affected entries, and records the reason as a dated Decision line.
+- **Accepted inputs:** Free text, ticket ref (`1.2`, file, or title), nothing (next ready ticket), an existing plan to resume, an intent file, or conversation context.
+- **Parent-chain `context:`:** Reads the story file (or entry) and epic file in full, copies story `context:` paths plus linked `companions:` (`DESIGN.md`, `EXPERIENCE.md`, mockups, architecture contracts) as `{project-root}`-relative entries into plan `context:`, walks `parent:` upward only when the epic defers something, and skips re-reading already-distilled `sources:`.
+- **Standalone `(Story ->) bmad-build`:** From free text with no ticket, Amelia runs a quick repo scan + 60-second micro-preamble confirming scope and a one-line success signal before planning, escalating only if multi-story coupling surfaces.
+- **Traced intent contract:** Copies story `REQ`/`CAP`/`FR`/`R<n>`, `INV-N`, and `OKR-N` IDs verbatim into the plan's frozen intent block without editing ticket files.
+- **Acceptance criteria:** Full plans write atomic EARS acceptance criteria in `## Tasks & Acceptance` (preserving legacy Given/When/Then criteria on older stories).
+
+## Sizing, review & midstream changes
+
+- Target ~500 changed lines (excluding tests) per fresh session; split independent goals rather than shipping half-wired placeholders.
+- Built-in review defaults to `quick` (one lens); `thorough` runs four independent lenses (`method/review-choices`). Advances plan `status` to `built` so the user or orchestrator marks `done`.
+- **Midstream pivots/blockers:** Start a fresh chat with Sofia (`bmad-agent-po`) to `REPLAN` ("this changed, what now") rather than patching future stories ad hoc.

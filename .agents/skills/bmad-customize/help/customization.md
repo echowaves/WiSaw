@@ -1,0 +1,53 @@
+---
+title: "Customization Layers and Merge Rules"
+when: "_bmad/custom/ overrides, rules.toml, config overrides, reset"
+tags: [customize, customization, overrides, toml, config, rules, user-toml, reset, prose, tone, voice, ai-slop, llm-writing]
+related: [core-tools/team-adoption, bmad-facilitate/facilitate]
+---
+
+# How Customization Works
+
+BMad keeps team and personal overrides under `{project-root}/_bmad/custom/` so skill updates never overwrite project settings.
+
+## Precedence (highest wins)
+
+Per-skill and cross-skill rule layers merge in five tiers:
+
+1. `{project-root}/_bmad/custom/<skill>.user.toml` — personal skill overrides (gitignored; read-only main-checkout fallback in linked worktrees)
+2. `{project-root}/_bmad/custom/rules.user.toml` — personal cross-skill rules matching `<skill>` (gitignored; read-only main-checkout fallback in linked worktrees)
+3. `{project-root}/_bmad/custom/<skill>.toml` — team skill overrides (committed)
+4. `{project-root}/_bmad/custom/rules.toml` — team cross-skill rules matching `<skill>` (committed)
+5. `<skill>/customize.toml` — shipped defaults
+
+Central config merges in four tiers:
+
+1. `{project-root}/_bmad/custom/config.user.toml` — personal central overrides (gitignored; read-only main-checkout fallback in linked worktrees)
+2. `{project-root}/_bmad/custom/config.toml` — team central overrides (committed)
+3. `_bmad/config.toml` — setup-owned project answers (committed)
+4. `<module>/bmod.toml` `[bmod.config_defaults]` — shipped module defaults (seeded into `_bmad/config.toml` by `bmad setup`, and used as a runtime fallback if absent)
+
+Use `bmad-customize` for per-skill files, `rules.toml` or `rules.user.toml`, central `_bmad/custom/config.toml` or `config.user.toml` overrides, and facilitation templates; use `bmad` for initial setup and module setup questions.
+
+## Merge rules and limits
+
+| Value shape | Merge behavior |
+|---|---|
+| Scalar | Higher layer wins. |
+| Table | Merged recursively key by key (`{}` tables allow custom subkeys). |
+| Array of tables keyed by `code` or `id` | Matching key replaces that entry; new keys append. |
+| Other arrays (`persistent_facts`, steps) | Appended in precedence order (lower layer to higher layer). |
+
+- Keep override files sparse; copying the whole `customize.toml` freezes shipped defaults on updates.
+- Never invent fields absent from `customize.toml`; cross-skill rules automatically ignore keys absent on a matched skill outside open `{}` tables.
+- On agents, `agent.name` and `agent.title` stay fixed so agent names remain predictable.
+
+## Troubleshooting and resetting
+
+- Verify overrides and catch typos with `uv run "{project-root}/_bmad/scripts/resolve_customization.py" --skill "<dir>" --project-root "{project-root}" --check` or `uv run "{project-root}/_bmad/scripts/resolve_config.py" --project-root "{project-root}" --check`, and inspect resolved values with `resolve_customization.py` or `resolve_config.py`.
+- Common causes when ignored: wrong filename or `match` glob, TOML syntax error, field under wrong table (`[agent]` vs `[workflow]`), personal `.user.toml` shadowing team settings, or `uv` unavailable.
+- Delete a field, rule entry, or override file under `_bmad/custom/` to revert to shipped defaults.
+
+## Improving prose and removing AI tone
+
+- Set team or cross-skill writing, voice, and banned-phrase rules via `_bmad/custom/rules.toml` (`persistent_facts`) or per-skill overrides, and place custom templates in `_bmad/custom/facilitate-templates/`.
+- Keep universal house rules in `AGENTS.md`, and place on-demand team references in `_bmad/custom/knowledge/*.md` (indexed by `knowledge.py`).
