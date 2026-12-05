@@ -3,7 +3,7 @@ title: 'Device-bound photo capture (Option A)'
 type: 'feature' # feature | bugfix | refactor | chore
 ticket: '' # the entry id from the ticket tree, or the story file's stem when the entry has no id; empty outside it
 created: '2026-12-03'
-status: 'built' # draft | ready-for-dev | in-progress | in-review | built | done | blocked | dropped
+status: 'done' # draft | ready-for-dev | in-progress | in-review | built | done | blocked | dropped
 baseline_revision: 'ef0a1b74a947a93dd9bab8666f0bdb909ba4bb31' # the commit the work starts from, set before any code change
 route: 'full' # oneshot | full — set by step-02
 route_source: 'auto' # pinned | auto — set with route by step-02
