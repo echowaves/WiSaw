@@ -26,7 +26,7 @@ Rules that matter:
 - BMad skills run Python scripts through `uv` (`uv run <script>`). `_bmad/` holds the installed config and scripts; `_bmad/render/` is regenerated per run and is git-ignored.
 
 <!-- bmad:context -->
-<!-- Verified 2026-11-18 against e1da5cbc. Managed by bmad-project-context; edits inside this block are replaced on refresh. Keep anything you want preserved outside the markers. -->
+<!-- Verified 2026-12-05 against 341e4287. Managed by bmad-project-context; edits inside this block are replaced on refresh. Keep anything you want preserved outside the markers. -->
 
 ## WiSaw
 
@@ -35,6 +35,7 @@ Photo-and-wave social app in React Native — Expo SDK 58, React Native 0.88, Ex
 ## Policy
 
 - Never run `eas build`, `eas update`, `npm run publish:prod`, or any deploy — builds and releases are done by hand.
+- Work lands on `feat/<slug>` branches with a PR to `main` — never commit feature work directly to `main`.
 - Never edit `../WiSaw.cdk` (the backend, checked out beside this repo). When a change needs backend work, emit a copy-paste-ready prompt for that workspace instead.
 - Never commit `.env`; never hardcode a secret. `.env.sample` is the key list and `app.config.js`'s `extra` block is the only route into the app.
 - Maximum cyclomatic complexity of 8 — extract helpers, return early, split conditionals. Nothing enforces this: there is no CI.
@@ -47,18 +48,19 @@ Photo-and-wave social app in React Native — Expo SDK 58, React Native 0.88, Ex
 - GraphQL queries are inline `gql` literals in `src/screens/*/reducer.js`. Despite the name these are plain async service functions imported as `import * as reducer from './reducer'` — this repo has no `useReducer`, and no Redux.
 - Theme tokens: `LIGHT_THEME` and `DARK_THEME` in `src/theme/sharedStyles.js`.
 - GraphQL schema: `../WiSaw.cdk/graphql/schema.graphql`.
+- Device-bound photo capture spans both repos: the app signs a capture record (`src/utils/deviceCredential.js`, signed at queue time in `src/screens/PhotosList/upload/photoUploadService.js`); the backend rebuilds the same canonical bytes in `../WiSaw.cdk/lambda-fns/utilities/captureRecord.ts`. A change to the record contract must land in both.
 - Specs: `docs/specs/<feature>/spec.md` is current EARS-style, but some name deleted files — trust the source over a spec. Top-level `docs/*.md` are dated fix summaries, not guidance.
 
 ## Running and verifying
 
 - There is no `test` script and no jest config: run `npx jest --watchman=false`.
-- `npm run lint` exits 1 at baseline with ~570 pre-existing findings, and crashes in a sandboxed shell because eslint's cache lands outside the repo. Lint only your changed files with `HOME="$TMPDIR" npx ts-standard <files>` and compare against that baseline instead of expecting clean.
+- `npm run lint` exits 1 at baseline with ~600 pre-existing findings (measured 2026-12-05), and crashes in a sandboxed shell because eslint's cache lands outside the repo. Lint only your changed files with `HOME="$TMPDIR" npx ts-standard <files>` and compare against that baseline instead of expecting clean.
 - Run `npm run audit:theme` after any theme-token or text-colour change — it gates on invisible contrast and on a token present in only one theme table. Nothing runs it for you; there is no CI.
-- Load the environment before running the app: `source .env && npx expo start`. `app.config.js` reads `API_URI`, `API_KEY` and `PRIVATE_IMG_HOST` from `process.env`, so an unsourced start gets `undefined`.
+- `app.config.js` reads `API_URI`, `REALTIME_API_URI`, `API_KEY` and `PRIVATE_IMG_HOST` from `process.env`, so an unsourced start bakes `undefined` into the app's `extra` block. `npm start` does not source `.env`; use `start:ios` / `start:android` / `ios` / `android`, which wrap `scripts/dev-env.sh` (loads `.env`, exports JDK 17+ for the Gradle 9 RN 0.88 toolchain).
 
 ## Conventions that differ from defaults
 
-- Pin non-Expo packages exactly; `~` is correct for Expo-SDK-managed modules (expo, expo-router, the `expo-*` set, gesture-handler, screens, web) because Expo's own tooling writes it.
+- Pin non-Expo packages exactly; `~` is correct for Expo-SDK-managed modules (expo, expo-router, the `expo-*` set, gesture-handler, screens) because Expo's own tooling writes it.
 - Identity and device secrets go to `expo-secure-store`, not `expo-storage`; grouping state uses AsyncStorage in `src/utils/groupingStorage.js`.
 - Images use `expo-cached-image`, except bundled assets and `file://` paths, which `CachedImage` rejects.
 - Namespace imports are the idiom — `import * as CONST from '../../src/consts'`, `* as STATE from '../state'` — and imports are relative: no path aliases are configured.
@@ -68,5 +70,6 @@ Photo-and-wave social app in React Native — Expo SDK 58, React Native 0.88, Ex
 - A token added to only one theme table renders `undefined` colours in the other mode; add to both and let `npm run audit:theme` prove it.
 - `docs/DARK_MODE_IMPLEMENTATION.md` is half-stale (SecureStore, a deleted Chat screen, two modes instead of the current `light|dark|system`); only its contrast-gate section is current.
 - BMad's `uv run` needs `UV_PYTHON_INSTALL_DIR="$TMPDIR/uv-python"` in a sandboxed shell.
+- In a sandboxed shell `npx skills add/update` fails cloning (git `core.fsmonitor` is blocked); clone the repo to `$TMPDIR` and install from that local path instead.
 
 <!-- /bmad:context -->
