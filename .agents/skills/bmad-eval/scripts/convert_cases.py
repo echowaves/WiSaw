@@ -84,7 +84,7 @@ def load_cases(data: object) -> list[dict]:
 
 
 def default_skill_name(path: Path) -> str:
-    # <skill>/evals/cases.json names the skill two levels up.
+    # <skill>/evals/cases.json names the skill two levels up; evals/<module>/<skill>/cases.json, one.
     parent = path.resolve().parent
     return parent.parent.name if parent.name == "evals" else parent.name
 
@@ -97,7 +97,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--skill-name", default=None, help="skill_name for --to skill-creator")
     args = p.parse_args(argv)
 
-    data = json.loads(args.input.read_text(encoding="utf-8"))
+    data = json.loads(args.input.read_text(encoding="utf-8-sig"))
     if args.to == "runner":
         if not isinstance(data, dict) or "evals" not in data:
             print("error: skill-creator input must be an object with an 'evals' list", file=sys.stderr)
@@ -109,11 +109,14 @@ def main(argv: list[str] | None = None) -> int:
     text = json.dumps(result, indent=2, ensure_ascii=False) + "\n"
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)
-        args.output.write_text(text, encoding="utf-8")
+        args.output.write_text(text, encoding="utf-8", newline="\n")
     else:
         sys.stdout.write(text)
     return 0
 
 
 if __name__ == "__main__":
+    if sys.platform == "win32":
+        sys.stdout.reconfigure(encoding="utf-8", errors=getattr(sys.stdout, "errors", None) or "strict")
+        sys.stderr.reconfigure(encoding="utf-8", errors=getattr(sys.stderr, "errors", None) or "strict")
     sys.exit(main())

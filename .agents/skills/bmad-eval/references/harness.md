@@ -27,4 +27,12 @@ home_files = ["Library/Keychains"]
 
 Prove the facts on one case before the set; a wrong flag, folder or login shows there. A run bypasses your permission prompts and is not contained unless the command wraps it in a sandbox, so say that when confirming a run. When nobody is at the keyboard and nothing is recorded, stop and show the table to record. In a project without BMad, write the same keys as JSON and pass `--harness <file>`.
 
+To run through another tool or model the user has, such as a second CLI or the same CLI with another model, work out the same keys for it from its `--help`, prove them on one case by writing them as JSON to a temporary file passed with `--harness <file>`, then record them as `[workflow.harnesses.<name>]` through `bmad-customize`. Name each for what it runs (`codex`, `claude-sonnet`). Repeating `--harness-name` runs once per name, so one request compares tools.
+
+Generic stability practices for recorded harnesses:
+- Set `BROWSER = "/usr/bin/false"` and `NO_BROWSER = "1"` in `env` so a headless or judge subprocess fails fast instead of opening an interactive browser login when auth flakes.
+- Forward or set a shared `UV_CACHE_DIR` in `env` so trials avoid cold dependency resolves across clean rooms.
+- Pass `--read-only` to `run_evals.py` separately for non-mutating Q&A suites so pooled workers reuse warm `HOME` and sandbox checkouts (without `--read-only`, each trial gets a fresh `HOME` and workspace).
+- Keep `workers` modest (3–4) for CLIs backed by `Library/Keychains` to avoid concurrent keychain read contention, and record a separate no-tools judge harness (`[workflow.harnesses.<judge>]`) with tool execution disabled when the CLI supports it.
+
 Trigger mode detects a load with a canary: the staged skill's body asks for a token at the start of the reply, and the token in the output is the load, on any CLI. Token counts are read when the output is line-delimited JSON with usage blocks; otherwise elapsed time is the measure.

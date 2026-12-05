@@ -1,16 +1,28 @@
-# Analysis skills in detail
+---
+title: "Analysis Documents in Detail"
+when: "Mary: brief, PRFAQ, trigger-map, brd, opportunity"
+tags: [analysis, mary, brief, prfaq, brd, business-case, opportunity, narrative, experiment, trigger-map]
+related: [method/altitudes, method/planning-skills]
+---
 
-Read this when the question is about `bmad-product-brief` or `bmad-prfaq`: what each gives, when to pick it, when not to, and how the two relate. Both exist to give Sofia (`bmad-agent-po`) better input for a ticket's requirements.
+# Analysis Documents in Detail
 
-**`bmad-product-brief`** — describes a product the user already believes in. The light way to give Sofia good input: more than a hand-written intent file, much less than a full PRD.
-- Gives: a 1-2 page brief (problem, solution, who it serves, what is different, success criteria, scope, vision) that is the user's own, plus an addendum holding detail meant for later documents.
-- Pick when: the user knows what they want and needs it written down, would otherwise hand-write an intent file and wants it sharper, does not need the rigor of a PRD, needs a pitch or alignment document, has material to distill, is short on time (its fast path drafts everything with `[ASSUMPTION]` tags), or has a brief to update or pressure-test.
-- Not when: the user doubts the idea itself → `bmad-prfaq`. The brief never asks whether the product should exist. Requirements need ids, journeys, and metrics, or compliance and many stakeholders are involved → `bmad-prd`.
-- Writes: `{output_folder}/{active_initiative}/brief-<slug>/brief-<slug>.md`.
+Mary (`bmad-agent-analyst`) runs optional pre-commitment discovery (`bmad-brainstorming`, `bmad-deep-recon`, and facilitated analysis docs) so John or Sofia receives clear, evidence-backed inputs.
 
-**`bmad-prfaq`** — tests whether a concept survives scrutiny, using Amazon's Working Backwards.
-- Gives: a press release for the finished product, hard customer and internal FAQs, and a verdict on what is solid, what needs work, and what could sink it. "Go deeper first" is a good outcome. All market claims are researched.
-- Pick when: the user is unsure the idea is worth building, leads with a technology or a solution instead of a customer problem, is about to commit real money or people, or asks to be challenged.
-- Not when: they cannot name a customer or problem after a few exchanges → `bmad-forge-idea` or `bmad-brainstorming`. They only need a write-up → `bmad-product-brief`.
-- With the brief: most projects need one of the two. Pick by what the user lacks, a clear description or confidence in the idea. A brief after a PRFAQ is reasonable when stakeholders need a short read.
-- Writes: `{output_folder}/{active_initiative}/prfaq-<slug>/prfaq-<slug>.md`, plus `-distillate.md` beside it when finished.
+## `brief` vs. `prfaq`
+
+| Document | Purpose & pacing | Pick when | Skip when |
+|---|---|---|---|
+| **Product Brief (`brief`)** | Concise 1–2 page description of an idea the user already believes in (`freeform` default, switchable). | User knows what they want and needs sharper input for Sofia without full PRD weight. | Idea viability itself is in doubt (`prfaq`), or multi-stakeholder IDs/FRs/compliance are needed (John `prd`). |
+| **PRFAQ (`prfaq`)** | Amazon Working Backwards press release + hard customer/internal FAQs (`step-by-step`, `order: fixed`); researches market claims. | Unsure if idea is worth building, solution-first pitch, high capital/team commitment, or wants scrutiny. | Customer and problem are still blank (`bmad-forge-idea` or `bmad-brainstorming` first), or user only needs a brief. |
+
+For headless `prfaq`, supply customer, problem, why it matters, and rough solution up front.
+
+## Other analysis templates
+
+- **`opportunity`:** Judges whether a problem is worth pursuing before proposing a solution.
+- **`business-case`:** Go/no-go funding justification.
+- **`narrative`:** Strategy or annual plan narrative (pairs with `program-*` rollup for loosely coupled initiatives).
+- **`brd`:** Formal Business Requirements Document (`BR-N`, `RULE-N`) when business sign-off is separate from engineering delivery.
+- **`charter` & `experiment`:** Shared with John for program governance and hypothesis validation.
+- **`trigger-map`:** User psychology and driving-forces alignment (shared with Sally for UX-first discovery).

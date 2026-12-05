@@ -1,26 +1,43 @@
-# Making a team's BMad follow shared rules
+---
+title: "Team Adoption and Shared Rules"
+when: "Team _bmad/custom/, rules.toml, AGENTS.md, hooks, .user.toml, polyrepo, worktrees, standalone, skill placement"
+tags: [team, adoption, customization, config, rules, baseline, overrides, user-toml, polyrepo, workspace, standalone, worktree]
+related: [bmad-customize/customization, bmad-facilitate/facilitate]
+---
 
-Open this when a lead wants every teammate's BMad to use the same rules, tools, templates, publishing targets, or paths. `bmad-customize` writes each change; this file is for choosing where a rule goes. How overrides merge is in `help/customization.md`.
+# Team Adoption and Shared Rules
 
-## Pick the place by scope
+Teams share conventions through committed files under `{project-root}/_bmad/custom/` and short rules in `AGENTS.md`, while individuals keep personal preferences in gitignored `*.user.toml` files.
 
-| The rule applies to | Put it in |
-|---|---|
-| Every workflow one agent runs | That agent skill's team override |
-| One workflow | That workflow skill's team override |
-| Several workflows | One override per workflow |
-| A shared path or a setup answer | Central config, `_bmad/custom/config.toml`, edited by hand |
-| Every session, even with no skill active | The repository's `AGENTS.md`, kept short |
+## Choose the file by scope
 
-Team override files live under `_bmad/custom/` and are committed, so teammates get a change on their next pull. Personal `.user.toml` files stay out of git and win over the team file. Remind the user to commit after `bmad-customize` writes a team file.
+| Scope | Where it goes | Committed |
+|---|---|---|
+| Every session, even outside BMad skills | `{project-root}/AGENTS.md` (keep short and verified) | Yes |
+| Central defaults or module settings | `_bmad/config.toml` (`bmad`) or `_bmad/custom/config.toml` (`bmad-customize`) | Yes |
+| Cross-skill shared rules by glob | `_bmad/custom/rules.toml` via `bmad-customize` | Yes |
+| Every workflow one agent runs | `_bmad/custom/<agent-skill>.toml` via `bmad-customize` | Yes |
+| One workflow skill | `_bmad/custom/<workflow-skill>.toml` via `bmad-customize` | Yes |
+| Personal rules, overrides, or central settings | `_bmad/custom/rules.user.toml`, `<skill>.user.toml`, or `config.user.toml` | No |
+| Shared document templates / extensions | `_bmad/custom/facilitate-templates/` or `_bmad/custom/ingest-templates/` | Yes |
+| Team knowledge & external sources | `_bmad/custom/knowledge/*.md` or `[core.knowledge_sources.<id>]` in `_bmad/custom/config.toml` | Yes (`config.user.toml`: No) |
 
-## What a team can set
+## What teams configure most often
 
-- **Standing facts.** Sentences every run must respect ("Our org is AWS-only"), or a pointer to a standards document the team already maintains, which is better than copying it.
-- **Required tools.** Name the exact tool and when to call it. Teammates need that tool connected.
-- **Publishing on completion.** Instructions that run once after a skill writes its output, such as posting the document to a wiki or opening a ticket. They should ask before any action teammates will see.
-- **Writing standards and knowledge sources**, on the skills that expose them.
-- **Templates.** Point a skill at the team's own template, kept in the repository. Start from a copy of the shipped one and keep its headings.
-- **Output locations and shared paths**, pinned in central config. Pin only what the whole team must share.
+- **Shared rules (`rules.toml`):** Apply `persistent_facts`, `activation_steps_prepend`, or `on_complete` across matching `bmad-*` skills in one file without duplicating overrides.
+- **Standing facts (`persistent_facts`):** Short rules or `file:` pointers to living team docs.
+- **Required tools & MCPs:** Name exact tools and when to consult them, or register `[core.knowledge_sources.<id>]` / `[core.artifact_destinations.<id>]`.
+- **Completion hooks (`on_complete`):** Post-run actions such as publishing after explicit confirmation.
+- **Templates & extensions:** Extend shipped templates with `extends: <id>` in `_bmad/custom/facilitate-templates/` so upstream updates still arrive.
+- **Weekly baseline promotion:** Experiment in `.user.toml` files and promote proven rules into committed team `.toml` files.
 
-Not every skill exposes every one of these. `bmad-customize` lists what a given skill allows and never invents a field.
+## Workspace and multi-repo layouts
+
+Choose how `_bmad/` maps to your repositories; installed skills can live in any project or global tool folder independently:
+
+- **Single repo:** Put `_bmad/` in the repository root.
+- **Shared-parent polyrepo:** Put workspace `_bmad/` in the parent folder above sibling repos so every repo inherits team/personal config and output folders, while an individual repo may still keep its own `_bmad/` layered on top.
+- **Scattered polyrepo:** When repos sit in separate folders without a common `_bmad/` parent, run `git config bmad.workspace <path-to-workspace>` inside each repo so local git config points to the shared workspace `_bmad/`.
+- **Out-of-tree worktrees:** Linked git worktrees automatically resolve their main checkout's `_bmad/` via git `commondir` (and fall back read-only to main-checkout `*.user.toml` files).
+- **Standalone opt-out:** Set `core.standalone = true` in a repo's `_bmad/config.toml`, `_bmad/custom/config.toml`, or `config.user.toml` (or pass `--no-workspace`) to block outer workspace inheritance cleanly.
+- **Harness skill placement:** Harnesses that stop skill discovery at `.git` (such as Antigravity) will not load skills placed only above sibling repos; install skills user-globally or inside each repo instead, separate from `_bmad/`.

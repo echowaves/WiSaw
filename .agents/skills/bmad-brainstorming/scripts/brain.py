@@ -38,6 +38,7 @@ import hashlib
 import html
 import json
 import random
+import re
 import sys
 from pathlib import Path
 
@@ -207,8 +208,10 @@ def _load_icons(file: Path = ICON_FILE) -> tuple[dict, dict]:
     """Read the icon sidecar: (category slug -> {hue, glyph}, technique name -> svg).
     A missing or malformed file is non-fatal — everything then uses the fallbacks below."""
     try:
-        data = json.loads(file.read_text(encoding="utf-8"))
+        data = json.loads(file.read_text(encoding="utf-8-sig"))
     except (OSError, ValueError):
+        return {}, {}
+    if not isinstance(data, dict):
         return {}, {}
     return (data.get("categories") or {}), (data.get("techniques") or {})
 
@@ -691,12 +694,13 @@ def html_doc(rows: list[dict]) -> str:
         )
 
     total = html.escape(f"{len(rows)} techniques across {len(groups)} categories.")
-    return (
-        SELECTOR_TEMPLATE.replace("{{BODY}}", "\n".join(body))
-        .replace("{{CHIPS}}", "".join(chips))
-        .replace("{{GOALBAR}}", goalbar)
-        .replace("{{TOTAL}}", total)
-    )
+    slots = {
+        "{{BODY}}": "\n".join(body),
+        "{{CHIPS}}": "".join(chips),
+        "{{GOALBAR}}": goalbar,
+        "{{TOTAL}}": total,
+    }
+    return re.sub(r"\{\{(?:BODY|CHIPS|GOALBAR|TOTAL)\}\}", lambda m: slots[m.group(0)], SELECTOR_TEMPLATE)
 
 
 def pin_utf8(stream):
@@ -793,7 +797,7 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         out = Path(args.out)
         out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(html_doc(rows), encoding="utf-8")
+        out.write_text(html_doc(rows), encoding="utf-8", newline="\n")
         print(f"wrote {out} ({len(rows)} techniques, {len(categories(rows))} categories)")
     return 0
 
@@ -801,6 +805,6 @@ def main(argv: list[str] | None = None) -> int:
 if __name__ == "__main__":
     if sys.platform == "win32":
         # Piped output on Windows defaults to a legacy code page, not UTF-8.
-        sys.stdout.reconfigure(encoding="utf-8")
-        sys.stderr.reconfigure(encoding="utf-8")
+        pin_utf8(sys.stdout)
+        pin_utf8(sys.stderr)
     sys.exit(main())
