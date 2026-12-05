@@ -10,6 +10,7 @@ exclude_paths:
   - ".github/**"
   - ".cline/**"
   - ".clinerules/**"
+  - ".agents/skills/**"
 
 exclude_patterns:
   # - "**/package-lock.json"
