@@ -533,10 +533,25 @@ export const queueFileForUpload = async ({ cameraImgUrl, type, location, waveUui
       // Hash the durable bytes and sign the canonical record — nonce, capturedAt,
       // photoHash, and hmac — with the device secret. The signed record rides
       // through the offline queue unchanged and is what the upload presents.
+      //
+      // photoHash covers the ORIGINAL capture, not the object that gets uploaded:
+      // the pipeline recompresses to a 3000px WebP below (processQueuedFile), and
+      // those recompressed bytes do not exist yet at capture time. Signing them
+      // would mean signing inside the upload step, which this record must never
+      // do. The hash is forensic evidence of what the device captured — the
+      // backend never re-hashes it, having no bytes to compare against.
       const photoHash = await DEVICE.hashPhotoFile(stableOriginalFile.uri)
       const nonce = uuidv4()
       const capturedAt = Date.now()
-      const hmac = await DEVICE.signCaptureRecord(secret, { photoId, nonce, capturedAt, photoHash, type })
+      // Sign the `type` BOTH verifiers can rebuild, not the raw picker asset type.
+      // `type` is not stored on the queue entry: at verify time this app folds it back
+      // from the `video` boolean it passes to generatePhoto, and the backend does the
+      // same in captureRecord.ts.
+      // The picker's asset type is wider than that ('livePhoto' | 'pairedVideo' | null on
+      // some Android providers), and signing one of those would produce bytes neither
+      // verifier can reproduce — an unverifiable capture wearing a "stale secret" error.
+      const signedType = type === 'video' ? 'video' : 'image'
+      const hmac = await DEVICE.signCaptureRecord(secret, { photoId, nonce, capturedAt, photoHash, type: signedType })
       const captureRecord = { photoId, nonce, capturedAt, photoHash, hmac }
 
       // The queue entry keeps its historical localImageName shape (basename of
@@ -999,6 +1014,19 @@ export const processCompleteUpload = async ({ item, uuid, topOffset = 100, netAv
         if (errorMsg.includes('timeout') || errorMsg.includes('network')) {
           showInfoToast('Upload delayed', { text2: 'Connection issues. Will retry automatically.', topOffset })
         }
+
+        // The server refuses an upload whose device has no anchor on file, and
+        // that refusal is permanent for as long as the local registration flag
+        // says "registered" — the flag is what suppresses re-registration. Drop
+        // it so the next pass registers again instead of retrying a create the
+        // server will answer the same way forever. Not marked unrecoverable:
+        // unlike a stale record this one CAN become valid, and marking it would
+        // discard a photo the user took. A wrong clear costs one extra
+        // registerDeviceSecret round-trip; a wrong keep costs the whole queue.
+        if (errorMsg.includes('unregistered device')) {
+          const cleared = await DEVICE.clearDeviceSecretRegistration()
+          console.warn('[upload] Device anchor missing server-side; registration flag cleared:', cleared)
+        }
         return null
       }
     }
@@ -1056,9 +1084,54 @@ export const processCompleteUpload = async ({ item, uuid, topOffset = 100, netAv
   }
 }
 
+const SOURCE_SUFFIX = '.src'
+
+// Which durable source copies no queue entry claims any more. A capture is copied to
+// <photoId>.src BEFORE its queue entry is persisted, so a crash or a failed
+// addToQueue between those two steps leaves a file nothing will ever reference.
+const findOrphanedSourceCopies = (entries, queue) => {
+  const claimed = new Set(
+    queue
+      .map((item) => item?.originalCameraUrl)
+      .filter(Boolean)
+      .map((uri) => uri.slice(uri.lastIndexOf('/') + 1))
+  )
+  return entries.filter((entry) => {
+    const name = entry?.name
+    return typeof name === 'string' && name.endsWith(SOURCE_SUFFIX) && !claimed.has(name)
+  })
+}
+
+// Delete them. Nothing else in the app reclaims these: initPendingUploads only
+// warns about queue entries whose file went MISSING, never the reverse.
+const removeOrphanedSourceCopies = (orphans) => {
+  for (const orphan of orphans) {
+    try {
+      orphan.delete()
+    } catch (error) {
+      console.warn('[upload] Could not delete orphaned source copy:', orphan?.name, error)
+    }
+  }
+}
+
 export const initPendingUploads = async () => {
   try {
     const pendingImages = await readQueue()
+
+    // Sweep before the queue is trusted for anything else: an orphan costs the
+    // user their storage, and the copy that IS claimed is never a candidate.
+    if (CONST.PENDING_UPLOADS_FOLDER.exists) {
+      try {
+        const orphans = findOrphanedSourceCopies(CONST.PENDING_UPLOADS_FOLDER.list(), pendingImages ?? [])
+        if (orphans.length > 0) {
+          removeOrphanedSourceCopies(orphans)
+          console.warn('[upload] Removed %d orphaned source copies with no queue entry', orphans.length)
+        }
+      } catch (sweepError) {
+        // Never let a sweep failure stop startup: the queue below is what matters.
+        console.warn('[upload] Source-copy sweep failed:', sweepError)
+      }
+    }
 
     if (pendingImages && pendingImages.length > 0) {
       console.log('Found %d pending uploads in queue', pendingImages.length)

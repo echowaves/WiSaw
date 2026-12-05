@@ -10,6 +10,7 @@ const mockState = {
   existingUris: new Set(),
   events: [],
   fileBytes: {},
+  folderEntries: [],
   gqlClientCalls: []
 }
 
@@ -55,7 +56,8 @@ jest.mock('../../../../consts', () => ({
   PENDING_UPLOADS_FOLDER: {
     uri: 'file:///docs/pendingUploads',
     exists: true,
-    create: jest.fn()
+    create: jest.fn(),
+    list: jest.fn(() => mockState.folderEntries ?? [])
   },
   gqlClient: { query: jest.fn(), mutate: jest.fn() }
 }))
@@ -100,7 +102,7 @@ jest.mock('expo-file-system', () => ({
   Paths: { document: 'file:///docs' }
 }))
 
-const { queueFileForUpload, processCompleteUpload, getQueue } = require('../photoUploadService')
+const { queueFileForUpload, processCompleteUpload, getQueue, initPendingUploads } = require('../photoUploadService')
 const DEVICE = require('../../../../utils/deviceCredential')
 const { gqlClient } = require('../../../../consts')
 const { showErrorToast } = require('../../../../utils/showToast')
@@ -122,6 +124,7 @@ beforeEach(() => {
   mockState.existingUris = new Set()
   mockState.events = []
   mockState.fileBytes = {}
+  mockState.folderEntries = []
   mockState.copyImpl = undefined
   mockState.gqlClientCalls = []
   // Clean keys the mocks read from mockState.
@@ -181,6 +184,26 @@ describe('capture record minted at queue time', () => {
       type: entry.type
     }
     await expect(DEVICE.verifyCaptureRecord(SECRET, record, entry.captureRecord.hmac)).resolves.toBe(true)
+  })
+
+  it('signs the type both verifiers rebuild, never the raw picker asset type', async () => {
+    // `type` is not stored on the queue entry: it is folded back from the video
+    // boolean at verify time, here and in the backend's captureRecord.ts. The
+    // picker's asset type is wider than that, so signing it raw would produce
+    // bytes neither verifier can reproduce.
+    const entry = await enqueue({ type: 'livePhoto' })
+
+    const rebuilt = {
+      photoId: entry.captureRecord.photoId,
+      nonce: entry.captureRecord.nonce,
+      capturedAt: entry.captureRecord.capturedAt,
+      photoHash: entry.captureRecord.photoHash,
+      type: 'image'
+    }
+    await expect(DEVICE.verifyCaptureRecord(SECRET, rebuilt, entry.captureRecord.hmac)).resolves.toBe(true)
+
+    const asSignedRaw = { ...rebuilt, type: 'livePhoto' }
+    await expect(DEVICE.verifyCaptureRecord(SECRET, asSignedRaw, entry.captureRecord.hmac)).resolves.toBe(false)
   })
 
   it('aborts the enqueue when the device secret is missing — no queue entry, no durable copy', async () => {
@@ -359,5 +382,80 @@ describe('stale capture record (superseded device secret)', () => {
     const replayed = (await getQueue()).find((i) => i.photoId === entry.photoId)
     expect(replayed).toBeDefined()
     expect(replayed.unrecoverable).toBeUndefined()
+  })
+})
+
+describe('orphaned source copies', () => {
+  // A capture is copied to <photoId>.src before its queue entry is persisted, so a
+  // crash or a failed addToQueue between the two leaves a file nothing references.
+  const entryNamed = (name) => ({ name, delete: jest.fn() })
+
+  it('deletes the durable copy no queue entry claims, and spares the ones it does', async () => {
+    const entry = await enqueue()
+    const claimedName = entry.originalCameraUrl.slice(entry.originalCameraUrl.lastIndexOf('/') + 1)
+
+    mockState.folderEntries = [
+      entryNamed(claimedName),
+      entryNamed('orphaned-copy.src'),
+      entryNamed('not-a-source-copy.webp')
+    ]
+
+    await initPendingUploads()
+
+    expect(mockState.folderEntries[0].delete).not.toHaveBeenCalled()
+    expect(mockState.folderEntries[1].delete).toHaveBeenCalledTimes(1)
+    expect(mockState.folderEntries[2].delete).not.toHaveBeenCalled()
+  })
+
+  it('keeps startup alive when the sweep itself fails', async () => {
+    await enqueue()
+    const { PENDING_UPLOADS_FOLDER } = require('../../../../consts')
+    PENDING_UPLOADS_FOLDER.list.mockImplementation(() => {
+      throw new Error('listing not permitted')
+    })
+
+    await expect(initPendingUploads()).resolves.toBeUndefined()
+  })
+})
+
+describe('anchor missing server-side', () => {
+  it('clears the registration flag so the next pass can re-register', async () => {
+    const entry = await enqueue()
+    await DEVICE.ensureDeviceSecretRegistered('device-uuid')
+    expect(mockState['wisaw_device_secret_registered']).toBeTruthy()
+
+    gqlClient.mutate.mockImplementation(async ({ mutation, variables }) => {
+      const text = Array.isArray(mutation) ? mutation.join(' ') : `${mutation}`
+      if (text.includes('registerDeviceSecret')) {
+        return { data: { registerDeviceSecret: { uuid: variables.uuid } } }
+      }
+      throw new Error('Unregistered device: no capture secret stored for this uuid')
+    })
+
+    await expect(processCompleteUpload({ item: entry, uuid: 'device-uuid' })).resolves.toBeNull()
+
+    // The flag is gone, so the next pass re-registers rather than presenting a
+    // record the server will refuse forever. The item itself stays queued.
+    expect(mockState['wisaw_device_secret_registered']).toBeUndefined()
+    const replayed = (await getQueue()).find((i) => i.photoId === entry.photoId)
+    expect(replayed).toBeDefined()
+    expect(replayed.unrecoverable).toBeUndefined()
+  })
+
+  it('leaves the flag alone for a refusal that is not about the anchor', async () => {
+    const entry = await enqueue()
+    await DEVICE.ensureDeviceSecretRegistered('device-uuid')
+
+    gqlClient.mutate.mockImplementation(async ({ mutation, variables }) => {
+      const text = Array.isArray(mutation) ? mutation.join(' ') : `${mutation}`
+      if (text.includes('registerDeviceSecret')) {
+        return { data: { registerDeviceSecret: { uuid: variables.uuid } } }
+      }
+      throw new Error('Capture signature mismatch')
+    })
+
+    await expect(processCompleteUpload({ item: entry, uuid: 'device-uuid' })).resolves.toBeNull()
+
+    expect(mockState['wisaw_device_secret_registered']).toBeTruthy()
   })
 })
