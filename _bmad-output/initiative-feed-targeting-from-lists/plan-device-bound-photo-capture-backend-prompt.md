@@ -1,5 +1,10 @@
 # Backend prompt — Device-bound photo capture (Option A), for `../WiSaw.cdk`
 
+> **APPLIED 2026-12-04** → implemented in WiSaw.cdk commit `145ca00`
+> ("feat(photos): accept an upload only with a capture record its device signed");
+> cross-repo contract verified by integration test the same day. Kept as the
+> provenance record for the server half — do not re-apply.
+
 > **Do NOT apply this prompt in the WiSaw app repository.** This is a copy-paste-ready
 > prompt for the backend workspace (`../WiSaw.cdk`). The app is already in the
 > harness at `../WiSaw` — do NOT edit it from the backend.

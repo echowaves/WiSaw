@@ -104,7 +104,8 @@ context: [] # optional: `{project-root}/`-prefixed paths the implementation agen
 ## Plan Change Log
 
 <!-- Append-only. Populated by step-04 during review loops. -->
-- 2026-12-04 | walkthrough F7 | `generatePhoto` now verifies the capture record against the CURRENT device secret before presenting it (rebuilding `type` from the `video` boolean like the backend). A mismatch throws with `code: 'STALE_CAPTURE_RECORD'`, and `processCompleteUpload` classifies such items `unrecoverable: 'stale-capture-record'` — a record signed before an identity reset can never verify, so keeping it queued deadlocked queue[0] in backoff forever. Missing/unreadable secret stays untagged (item remains queued). Found during bmad-walkthrough Block 5; fixes + tests added beyond original plan scope.
+- 2026-12-04 | provenance | Backend half of this plan was applied via [plan-device-bound-photo-capture-backend-prompt.md](./plan-device-bound-photo-capture-backend-prompt.md) → WiSaw.cdk commit `145ca00`; cross-repo contract (canonical bytes, HMAC, type folding) verified by integration test. Walkthrough review also produced F7 fix (`641ae1df`, stale-record classification) and a comment correction (`2b63ea6d`).
+- 2026-12-04 | walkthrough F7 | `generatePhoto` now verifies the capture record against the CURRENT device secret before presenting it (rebuilding `type` from the `video` boolean like the backend). A mismatch throws with `code: 'STALE_CAPTURE_RECORD'`, and `processCompleteUpload` classifies such items `unrecoverable: 'stale-capture-record'` — a record signed with a superseded secret (e.g. after a corrupt-store re-mint — identity resets keep the secret) can never verify, so keeping it queued deadlocked queue[0] in backoff forever. Missing/unreadable secret stays untagged (item remains queued). Found during bmad-walkthrough Block 5; fixes + tests added beyond original plan scope.
 
 ## Review Triage Log
 
