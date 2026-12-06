@@ -1,0 +1,271 @@
+/* eslint-env jest */
+
+// Launch device attestation (B-1…B-5 of the device-attestation plan). The behaviour
+// pinned here: skip when a record already exists (B-2), bypass silently on unsupported
+// devices/platforms (B-3), the iOS challenge-attest-record flow with a persisted
+// record (B-1), and key-loss/verification-failure recovery (B-5 + silent retry).
+
+global.__DEV__ = false
+
+jest.mock('react-native', () => ({ Platform: { OS: 'ios' } }))
+jest.mock('expo-secure-store', () => ({
+  getItemAsync: jest.fn(),
+  setItemAsync: jest.fn(),
+  deleteItemAsync: jest.fn()
+}))
+// The digest mock is REAL, not a constant: the Android tests below assert the exact
+// value handed to requestIntegrityCheckAsync, so a wrong algorithm, encoding, or
+// input fails the suite instead of dying invisibly in prod.
+jest.mock('expo-crypto', () => {
+  const nodeCrypto = require('crypto')
+  return {
+    CryptoDigestAlgorithm: { SHA256: 'SHA256' },
+    CryptoEncoding: { BASE64: 'BASE64' },
+    digestStringAsync: jest.fn(async (algorithm, data, options) => {
+      if (algorithm !== 'SHA256') throw new Error(`unexpected algorithm: ${algorithm}`)
+      const digest = nodeCrypto.createHash('sha256').update(String(data), 'utf8')
+      return options?.encoding === 'BASE64' ? digest.digest('base64') : digest.digest('hex')
+    })
+  }
+})
+// Getters backed by globals: babel's namespace interop copies plain properties, so
+// tests flip support/configuration through the global holder instead of assignment.
+jest.mock('@expo/app-integrity', () => ({
+  get isSupported () {
+    return global.__ATTEST_SUPPORT !== false
+  },
+  generateKeyAsync: jest.fn(),
+  attestKeyAsync: jest.fn(),
+  prepareIntegrityTokenProviderAsync: jest.fn(),
+  requestIntegrityCheckAsync: jest.fn()
+}))
+jest.mock('@apollo/client', () => ({ gql: (strings) => strings }))
+jest.mock('../../consts', () => ({
+  ATTESTATION_RECORD_KEY: 'ATTESTATION_RECORD',
+  ATTESTATION_KEY_ID_KEY: 'ATTESTATION_KEY_ID',
+  get PLAY_CLOUD_PROJECT_NUMBER () {
+    return global.__ATTEST_CPNO
+  },
+  gqlClient: { mutate: jest.fn() }
+}))
+
+const { Platform } = require('react-native')
+const SecureStore = require('expo-secure-store')
+const AppIntegrity = require('@expo/app-integrity')
+
+const CONST = require('../../consts')
+const { attestAtLaunch, triggerLaunchAttestation } = require('../deviceAttestation')
+
+const UUID = '8f2a1111-2222-4333-8444-555566667777'
+const NONCE = 'b1e0c9d4a5f64b7c8d9e0f1a2b3c4d5e6f7a8b9c0d'
+
+let challengeCalls = []
+
+beforeEach(() => {
+  global.__ATTEST_SUPPORT = true
+  global.__ATTEST_CPNO = '123456789'
+  jest.clearAllMocks()
+  challengeCalls = []
+  SecureStore.getItemAsync.mockImplementation(async (key) => {
+    if (key === CONST.ATTESTATION_RECORD_KEY) return null
+    if (key === CONST.ATTESTATION_KEY_ID_KEY) return 'stored-key-id'
+    return null
+  })
+  AppIntegrity.attestKeyAsync.mockResolvedValue('fake-attestation')
+  AppIntegrity.requestIntegrityCheckAsync.mockResolvedValue('fake-jwt')
+  CONST.gqlClient.mutate.mockImplementation(async ({ variables }) => {
+    challengeCalls.push(variables)
+    if ('attestation' in variables) {
+      return { data: { recordDeviceAttestation: true } }
+    }
+    return { data: { getAttestationChallenge: NONCE } }
+  })
+})
+
+describe('attestAtLaunch — iOS', () => {
+  it('fetches a challenge, attests with the stored key, records, and stores the record (B-1)', async () => {
+    await attestAtLaunch(UUID)
+
+    const [challengeVars, recordVars] = challengeCalls
+    expect(challengeVars).toMatchObject({ uuid: UUID, platform: 'ios' })
+    expect(recordVars).toMatchObject({
+      uuid: UUID,
+      platform: 'ios',
+      nonce: NONCE,
+      attestation: 'fake-attestation',
+      keyId: 'stored-key-id'
+    })
+    expect(AppIntegrity.attestKeyAsync).toHaveBeenCalledWith('stored-key-id', NONCE)
+    expect(SecureStore.setItemAsync).toHaveBeenCalledWith(
+      CONST.ATTESTATION_RECORD_KEY,
+      expect.stringContaining('"platform":"ios"')
+    )
+  })
+
+  it('mints and persists a key when none is stored', async () => {
+    SecureStore.getItemAsync.mockResolvedValue(null)
+    AppIntegrity.generateKeyAsync.mockResolvedValue('fresh-key-id')
+
+    await attestAtLaunch(UUID)
+
+    expect(AppIntegrity.generateKeyAsync).toHaveBeenCalled()
+    expect(SecureStore.setItemAsync).toHaveBeenCalledWith(
+      CONST.ATTESTATION_KEY_ID_KEY,
+      'fresh-key-id'
+    )
+  })
+
+  it('skips silently when a record for this platform already exists (B-2)', async () => {
+    SecureStore.getItemAsync.mockImplementation(async (key) =>
+      key === CONST.ATTESTATION_RECORD_KEY
+        ? JSON.stringify({ uuid: UUID, platform: 'ios', attestedAt: new Date().toISOString() })
+        : 'stored-key-id'
+    )
+
+    await attestAtLaunch(UUID)
+
+    expect(CONST.gqlClient.mutate).not.toHaveBeenCalled()
+    expect(AppIntegrity.attestKeyAsync).not.toHaveBeenCalled()
+  })
+
+  it('re-attests when the stored record belongs to a different uuid', async () => {
+    SecureStore.getItemAsync.mockImplementation(async (key) =>
+      key === CONST.ATTESTATION_RECORD_KEY
+        ? JSON.stringify({ uuid: 'other-uuid', platform: 'ios', attestedAt: new Date().toISOString() })
+        : 'stored-key-id'
+    )
+
+    await attestAtLaunch(UUID)
+
+    // The record is uuid-bound: a stale identity's record never suppresses this one.
+    const platformCalls = challengeCalls.filter(({ attestation }) => attestation !== undefined)
+    expect(platformCalls).toHaveLength(1)
+    expect(platformCalls[0].uuid).toBe(UUID)
+  })
+
+  it('bypasses silently when App Attest is unsupported (B-3)', async () => {
+    global.__ATTEST_SUPPORT = false
+
+    await expect(attestAtLaunch(UUID)).resolves.toBeUndefined()
+
+    expect(CONST.gqlClient.mutate).not.toHaveBeenCalled()
+  })
+
+  it('regenerates the key once when the stored key is no longer valid (B-5)', async () => {
+    AppIntegrity.attestKeyAsync
+      .mockRejectedValueOnce(Object.assign(new Error('invalid key'), { code: 'ERR_APP_INTEGRITY_INVALID_KEY' }))
+      .mockResolvedValue('fresh-attestation')
+    AppIntegrity.generateKeyAsync.mockResolvedValue('fresh-key-id')
+
+    await attestAtLaunch(UUID)
+
+    expect(AppIntegrity.generateKeyAsync).toHaveBeenCalled()
+    const recordVars = challengeCalls[1]
+    expect(recordVars).toMatchObject({ attestation: 'fresh-attestation', keyId: 'fresh-key-id' })
+  })
+})
+
+describe('attestAtLaunch — silent failure handling (B-3/B-4)', () => {
+  it('never throws and clears the record when the server rejects the proof', async () => {
+    SecureStore.getItemAsync.mockImplementation(async (key) =>
+      key === CONST.ATTESTATION_RECORD_KEY ? null : 'stored-key-id'
+    )
+    CONST.gqlClient.mutate.mockImplementation(async ({ variables }) => {
+      if ('attestation' in variables) throw new Error('server rejected the attestation')
+      return { data: { getAttestationChallenge: NONCE } }
+    })
+
+    await expect(attestAtLaunch(UUID)).resolves.toBeUndefined()
+
+    expect(SecureStore.deleteItemAsync).toHaveBeenCalledWith(CONST.ATTESTATION_RECORD_KEY)
+  })
+
+  it('is a no-op without a uuid', async () => {
+    await expect(attestAtLaunch('')).resolves.toBeUndefined()
+    await expect(attestAtLaunch(null)).resolves.toBeUndefined()
+    expect(CONST.gqlClient.mutate).not.toHaveBeenCalled()
+  })
+})
+
+describe('attestAtLaunch — Android', () => {
+  const nodeCrypto = require('crypto')
+
+  beforeEach(() => {
+    Platform.OS = 'android'
+  })
+
+  afterEach(() => {
+    // Leave the platform where the other describes expect it.
+    Platform.OS = 'ios'
+  })
+
+  it('prepares the integrity provider before any challenge and requests the token with the derived request hash', async () => {
+    SecureStore.getItemAsync.mockResolvedValue(null)
+
+    await attestAtLaunch(UUID)
+
+    expect(AppIntegrity.prepareIntegrityTokenProviderAsync).toHaveBeenCalledWith('123456789')
+    // Pre-flight ordering: the provider is prepared BEFORE the challenge is fetched,
+    // so a Play-less launch never burns a server row.
+    expect(AppIntegrity.prepareIntegrityTokenProviderAsync.mock.invocationCallOrder[0])
+      .toBeLessThan(CONST.gqlClient.mutate.mock.invocationCallOrder[0])
+    // The value assertion, not a mock echo: the hash handed to the module must be
+    // base64(sha256(nonce)) — the exact contract the backend's derivePlayRequestHash
+    // recomputes. A wrong algorithm/encoding/input fails here, not invisibly in prod.
+    const expectedHash = nodeCrypto.createHash('sha256').update(NONCE, 'utf8').digest('base64')
+    expect(AppIntegrity.requestIntegrityCheckAsync).toHaveBeenCalledWith(expectedHash)
+    const recordVars = challengeCalls[1]
+    // The raw JWT goes on the wire base64url-encoded (the backend decodes base64).
+    expect(recordVars).toMatchObject({ platform: 'android', keyId: null, attestation: 'ZmFrZS1qd3Q' })
+  })
+
+  it('defers silently when the cloud project number is not configured', async () => {
+    global.__ATTEST_CPNO = undefined
+
+    await expect(attestAtLaunch(UUID)).resolves.toBeUndefined()
+    expect(AppIntegrity.prepareIntegrityTokenProviderAsync).not.toHaveBeenCalled()
+    // The bypass happens before any server contact — no challenge is burned.
+    expect(challengeCalls).toHaveLength(0)
+  })
+
+  it('defers silently when the provider preparation fails (no Play Services)', async () => {
+    AppIntegrity.prepareIntegrityTokenProviderAsync.mockRejectedValue(new Error('SERVICE_NOT_AVAILABLE'))
+
+    await expect(attestAtLaunch(UUID)).resolves.toBeUndefined()
+    expect(challengeCalls).toHaveLength(0)
+  })
+})
+
+describe('triggerLaunchAttestation — the layout-side guard', () => {
+  it('does nothing without a hydrated uuid', () => {
+    triggerLaunchAttestation('')
+    triggerLaunchAttestation(null)
+    triggerLaunchAttestation(undefined)
+
+    expect(CONST.gqlClient.mutate).not.toHaveBeenCalled()
+  })
+
+  it('fires attestAtLaunch with the uuid when one is present', async () => {
+    triggerLaunchAttestation(UUID)
+
+    // Fire-and-forget: let the chain run, then check the first server contact is
+    // the challenge mutation for this uuid (the record mutation follows it).
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(CONST.gqlClient.mutate).toHaveBeenCalled()
+    expect(CONST.gqlClient.mutate.mock.calls[0][0].variables.uuid).toBe(UUID)
+    expect(CONST.gqlClient.mutate.mock.calls[0][0].variables).not.toHaveProperty('attestation')
+  })
+})
+
+describe('stringToBase64Url wire encoding', () => {
+  const { stringToBase64Url } = require('../deviceAttestation')
+
+  it('matches known base64url vectors (the backend decodes these)', () => {
+    expect(stringToBase64Url('')).toBe('')
+    expect(stringToBase64Url('f')).toBe('Zg')
+    expect(stringToBase64Url('fo')).toBe('Zm8')
+    expect(stringToBase64Url('foo')).toBe('Zm9v')
+    expect(stringToBase64Url('fake-jwt')).toBe('ZmFrZS1qd3Q')
+    expect(stringToBase64Url('a.b_c~d')).toBe(Buffer.from('a.b_c~d', 'utf8').toString('base64url'))
+  })
+})

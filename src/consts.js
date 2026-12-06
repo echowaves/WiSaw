@@ -10,7 +10,7 @@ import { ApolloClient, HttpLink, InMemoryCache } from '@apollo/client'
 import Constants from 'expo-constants'
 import { Alert } from 'react-native'
 
-export const { API_URI, API_KEY, PRIVATE_IMG_HOST } = Constants.expoConfig.extra
+export const { API_URI, API_KEY, PRIVATE_IMG_HOST, PLAY_CLOUD_PROJECT_NUMBER } = Constants.expoConfig.extra
 
 // Startup diagnostic: detect missing API configuration early
 if (!API_URI || !API_KEY) {
@@ -30,11 +30,10 @@ if (!API_URI || !API_KEY) {
 export const UUID_KEY = 'wisaw_device_uuid'
 export const NICK_NAME_KEY = 'wisaw_nick_name'
 
-// Device-bound capture credential (Option A). The secret is the trust anchor
-// for capture-time signing; the registration flag tracks whether the backend
-// has already received it.
-export const DEVICE_SECRET_KEY = 'wisaw_device_secret'
-export const DEVICE_SECRET_REGISTERED_KEY = 'wisaw_device_secret_registered'
+// Launch device attestation (Apple App Attest / Google Play Integrity). The record key
+// holds a plain { platform, keyId, attestedAt } marker in SecureStore — no secret material.
+export const ATTESTATION_RECORD_KEY = 'wisaw_attestation_record'
+export const ATTESTATION_KEY_ID_KEY = 'wisaw_attestation_key_id'
 
 export const HOST = 'https://api.wisaw.com'
 // export const HOST = "https://testapi.wisaw.com"

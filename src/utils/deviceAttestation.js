@@ -1,0 +1,246 @@
+import { Platform } from 'react-native'
+import * as SecureStore from 'expo-secure-store'
+import * as Crypto from 'expo-crypto'
+import * as AppIntegrity from '@expo/app-integrity'
+import { gql } from '@apollo/client'
+
+import * as CONST from '../consts'
+
+// Launch device attestation: once per launch, prove to the backend that the app runs
+// on a genuine device (Apple App Attest on iOS, Google Play Integrity on Android).
+//
+// Silent by design (decision 2026-12-05): attestation failures never surface to the
+// user and never block the app — the record is only written after the server accepts
+// the proof, and any failure simply retries on next launch. Nothing else in the app
+// requires attestation yet; binding existing mutations to it is a later epic.
+
+const GET_ATTESTATION_CHALLENGE = gql`
+  mutation GetAttestationChallenge($uuid: String!, $platform: String!) {
+    getAttestationChallenge(uuid: $uuid, platform: $platform)
+  }
+`
+
+const RECORD_DEVICE_ATTESTATION = gql`
+  mutation RecordDeviceAttestation($uuid: String!, $platform: String!, $nonce: String!, $attestation: String!, $keyId: String) {
+    recordDeviceAttestation(uuid: $uuid, platform: $platform, nonce: $nonce, attestation: $attestation, keyId: $keyId)
+  }
+`
+
+const currentPlatform = () => (Platform.OS === 'ios' || Platform.OS === 'android' ? Platform.OS : null)
+
+// The Play Integrity requestHash contract, shared with the backend
+// (WiSaw.cdk/lambda-fns/controllers/attestation/_attestation.ts derivePlayRequestHash):
+// base64 of the SHA-256 digest of the challenge string. The decoded token echoes the
+// request hash, which is what binds the token to the challenge the server issued.
+//
+// Wire encoding shared with the backend (_attestation.ts decodeAttestationBytes): every
+// proof is base64 on the wire — iOS's attestKeyAsync already returns base64, and the
+// Android JWT is encoded here (stringToBase64Url). A raw JWT on the wire would be
+// silently mangled by the server's base64 decode.
+const derivePlayRequestHash = (challenge) =>
+  Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, challenge, {
+    encoding: Crypto.CryptoEncoding.BASE64
+  })
+
+async function getStoredRecord () {
+  try {
+    const raw = await SecureStore.getItemAsync(CONST.ATTESTATION_RECORD_KEY)
+    if (!raw) return null
+    const record = JSON.parse(raw)
+    if (record && typeof record === 'object' && record.attestedAt) return record
+    return null
+  } catch (error) {
+    console.log('Attestation record unreadable, treating as absent:', error?.message ?? error)
+    return null
+  }
+}
+
+async function clearStoredRecord () {
+  try {
+    await SecureStore.deleteItemAsync(CONST.ATTESTATION_RECORD_KEY)
+  } catch (error) {
+    console.log('Attestation record clear failed:', error?.message ?? error)
+  }
+}
+
+// The App Attest key lives in the Secure Enclave; its id must persist so repeat
+// launches attest with the same key instead of orphaning enclave keys.
+async function readStoredKeyId () {
+  try {
+    return await SecureStore.getItemAsync(CONST.ATTESTATION_KEY_ID_KEY)
+  } catch (error) {
+    console.log('Attestation keyId unreadable, regenerating:', error?.message ?? error)
+    return null
+  }
+}
+
+async function mintKeyId () {
+  const keyId = await AppIntegrity.generateKeyAsync()
+  await SecureStore.setItemAsync(CONST.ATTESTATION_KEY_ID_KEY, keyId)
+  return keyId
+}
+
+async function ensureKeyId () {
+  return (await readStoredKeyId()) ?? (await mintKeyId())
+}
+
+async function fetchChallenge (uuid, platform) {
+  const result = await CONST.gqlClient.mutate({
+    mutation: GET_ATTESTATION_CHALLENGE,
+    variables: { uuid, platform }
+  })
+  const nonce = result?.data?.getAttestationChallenge
+  if (!nonce || typeof nonce !== 'string') throw new Error('Challenge response missing nonce')
+  return nonce
+}
+
+const isInvalidKeyError = (error) => {
+  const code = error?.code ?? error?.nativeError?.code
+  return code === 'ERR_APP_INTEGRITY_INVALID_KEY'
+}
+
+async function attestIOS (nonce) {
+  let keyId = await ensureKeyId()
+  // The native module SHA-256s the challenge itself (clientDataHash = SHA-256(challenge));
+  // the server verifies with the same raw challenge string.
+  try {
+    const attestation = await AppIntegrity.attestKeyAsync(keyId, nonce)
+    return { attestation, keyId }
+  } catch (error) {
+    // A superseded enclave key (reinstall, key loss) means the stored id is no
+    // longer valid — mint a fresh one and attest once more before giving up.
+    if (!isInvalidKeyError(error)) throw error
+    console.log('Attestation key superseded, regenerating once')
+    keyId = await mintKeyId()
+    const attestation = await AppIntegrity.attestKeyAsync(keyId, nonce)
+    return { attestation, keyId }
+  }
+}
+
+// The module hands back the raw Play Integrity JWT; the wire contract carries every
+// proof base64-encoded (the backend's decodeAttestationBytes base64-decodes it), and
+// a raw JWT would be mangled by that decode because '.' is not base64. Hand-rolled
+// because RN/Hermes guarantees no btoa and expo-crypto has no string encoder.
+const B64URL_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
+
+function utf8Bytes (input) {
+  const bytes = []
+  for (let i = 0; i < input.length; i += 1) {
+    const code = input.codePointAt(i)
+    const charLen = code > 0xffff ? 2 : 1
+    if (code < 0x80) bytes.push(code)
+    else if (code < 0x800) bytes.push(0xc0 | (code >> 6), 0x80 | (code & 0x3f))
+    else if (code < 0x10000) bytes.push(0xe0 | (code >> 12), 0x80 | ((code >> 6) & 0x3f), 0x80 | (code & 0x3f))
+    else bytes.push(0xf0 | (code >> 18), 0x80 | ((code >> 12) & 0x3f), 0x80 | ((code >> 6) & 0x3f), 0x80 | (code & 0x3f))
+    i += charLen - 1
+  }
+  return bytes
+}
+
+export function stringToBase64Url (input) {
+  const bytes = utf8Bytes(input)
+  let out = ''
+  for (let i = 0; i < bytes.length; i += 3) {
+    const b0 = bytes[i]
+    const b1 = i + 1 < bytes.length ? bytes[i + 1] : undefined
+    const b2 = i + 2 < bytes.length ? bytes[i + 2] : undefined
+    out += B64URL_CHARS[b0 >> 2]
+    out += B64URL_CHARS[((b0 & 0x03) << 4) | ((b1 === undefined ? 0 : b1) >> 4)]
+    if (b1 !== undefined) out += B64URL_CHARS[((b1 & 0x0f) << 2) | ((b2 === undefined ? 0 : b2) >> 6)]
+    if (b2 !== undefined) out += B64URL_CHARS[b2 & 0x3f]
+  }
+  return out
+}
+
+async function attestAndroid (nonce) {
+  // The token provider is prepared in attestOnce's pre-flight, before any challenge
+  // is issued; a Play-less device or missing project number fails there and never
+  // reaches the server.
+  const requestHash = await derivePlayRequestHash(nonce)
+  const token = await AppIntegrity.requestIntegrityCheckAsync(requestHash)
+  return { attestation: stringToBase64Url(token), keyId: null }
+}
+
+async function recordOnServer (uuid, platform, nonce, proof) {
+  await CONST.gqlClient.mutate({
+    mutation: RECORD_DEVICE_ATTESTATION,
+    variables: { uuid, platform, nonce, attestation: proof.attestation, keyId: proof.keyId }
+  })
+}
+
+// The record carries the uuid it was attested for: the skip check compares it, so
+// the "one record per identity" invariant is self-enforcing instead of relying on
+// every future uuid-change path remembering to clear this key.
+async function saveRecord (uuid, platform, proof) {
+  const record = JSON.stringify({
+    uuid,
+    platform,
+    keyId: proof.keyId,
+    attestedAt: new Date().toISOString()
+  })
+  await SecureStore.setItemAsync(CONST.ATTESTATION_RECORD_KEY, record)
+}
+
+// The launch trigger, extracted from app/_layout.tsx so the empty-uuid guard is
+// testable without mounting the root layout. Fire-and-forget: attestAtLaunch never
+// throws; a failure simply retries at next launch.
+export function triggerLaunchAttestation (uuid) {
+  if (typeof uuid === 'string' && uuid !== '') void attestAtLaunch(uuid)
+}
+
+async function attestOnce (uuid) {
+  const platform = currentPlatform()
+  if (!platform) {
+    console.log('Attestation skipped: unsupported platform', Platform.OS)
+    return
+  }
+
+  const stored = await getStoredRecord()
+  if (stored && stored.platform === platform && stored.uuid === uuid) {
+    // A valid attestation for THIS identity is already recorded — skip until the
+    // next reinstall/reset or identity change.
+    return
+  }
+
+  if (platform === 'ios' && !AppIntegrity.isSupported) {
+    // Simulators and unsupported hardware bypass silently.
+    console.log('Attestation skipped: App Attest unavailable on this device')
+    return
+  }
+
+  if (platform === 'android') {
+    // Pre-flight before any server contact: a build without the project number can
+    // never attest, and a device without Play Services fails here too — bypassing
+    // silently in both cases leaves no challenge row behind.
+    const cloudProjectNumber = CONST.PLAY_CLOUD_PROJECT_NUMBER
+    if (!cloudProjectNumber) {
+      console.log('Attestation skipped: Play Integrity cloud project number not configured')
+      return
+    }
+    await AppIntegrity.prepareIntegrityTokenProviderAsync(String(cloudProjectNumber))
+  }
+
+  const nonce = await fetchChallenge(uuid, platform)
+  const proof = platform === 'ios' ? await attestIOS(nonce) : await attestAndroid(nonce)
+  await recordOnServer(uuid, platform, nonce, proof)
+  await saveRecord(uuid, platform, proof)
+  console.log('Device attestation recorded for platform', platform)
+}
+
+// Entry point called from app startup with the hydrated device uuid. Never throws,
+// never toasts: on failure the record stays absent and the next launch tries again
+// (server-side nonce TTL makes retry-by-relaunch the only retry needed).
+export async function attestAtLaunch (uuid) {
+  if (!uuid) {
+    console.log('Attestation skipped: no device uuid yet')
+    return
+  }
+  try {
+    await attestOnce(uuid)
+  } catch (error) {
+    // A rejected proof usually means the stored key was superseded (reinstall, key
+    // loss) — drop the record so the next launch regenerates and re-attests.
+    console.log('Device attestation deferred to next launch:', error?.message ?? error)
+    await clearStoredRecord()
+  }
+}

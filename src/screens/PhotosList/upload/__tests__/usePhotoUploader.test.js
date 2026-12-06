@@ -463,28 +463,6 @@ describe('upload queue pause / resume / removal (upload-queue-management)', () =
     act(() => { renderer.unmount() })
   })
 
-  it('1.8 enqueueCapture forwards capture args to the queue and rethrows failures', async () => {
-    const renderer = renderHookWithCapture()
-    await act(async () => { await sleep(10) })
-
-    const captureArgs = {
-      cameraImgUrl: 'file:///tmp/camera/photo.jpg',
-      type: 'image',
-      location: VALID_LOCATION,
-      waveUuid: undefined
-    }
-
-    await act(async () => { await captured.enqueueCapture(captureArgs) })
-    expect(service.queueFileForUpload).toHaveBeenCalledWith(captureArgs)
-
-    service.queueFileForUpload.mockRejectedValueOnce(new Error('Device credential unavailable — cannot sign the capture.'))
-    await act(async () => {
-      await expect(captured.enqueueCapture(captureArgs)).rejects.toThrow('Device credential unavailable')
-    })
-
-    act(() => { renderer.unmount() })
-  })
-
   it('1.7 the hook returns all five new values', () => {
     const renderer = renderHookWithCapture()
     expect(captured.isPaused).toBe(false)

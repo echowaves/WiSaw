@@ -28,6 +28,7 @@ import { gql } from '@apollo/client'
 import { gqlClient } from '../src/consts'
 import appConfig from '../app.config.js'
 import { compareSemver } from '../src/utils/semver'
+import { triggerLaunchAttestation } from '../src/utils/deviceAttestation'
 import ForceUpdateModal from '../src/components/ForceUpdateModal'
 
 const LONG_PRESS_DELAY_MS = 450
@@ -210,14 +211,11 @@ export default function RootLayout (): JSX.Element {
           hydrateGroupingAtom()
          ])
 
-        // Ensure the per-device capture credential (32-byte secret in
-        // SecureStore). Errors are toasted by the reducer itself; a failure
-        // here must not block app startup.
-        try {
-          await SecretReducer.ensureDeviceCredential()
-        } catch (credentialError) {
-          console.error('Device credential initialization failed:', credentialError)
-        }
+        // Launch device attestation (App Attest / Play Integrity). Silent and
+        // non-blocking: the trigger never throws and never toasts; a failure
+        // simply retries on next launch. Not awaited — startup must not wait on
+        // the attestation round trip.
+        triggerLaunchAttestation(getResolvedValue(uuidResult, ''))
 
         if (isCancelled) return
 
