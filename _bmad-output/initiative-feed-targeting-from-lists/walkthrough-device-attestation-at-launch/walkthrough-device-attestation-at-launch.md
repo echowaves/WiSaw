@@ -26,7 +26,7 @@ DeviceCheck deferred; Apple/Google console prerequisites ready (user-owned setup
 
 *Source: the plan's frozen intent block — [plan-device-attestation-at-launch.md](../plan-device-attestation-at-launch.md).*
 
-## Block 2 — Broad strokes  `[current]`
+## Block 2 — Broad strokes  `[done — accepted 2026-12-06]`
 
 The change is one committed unit per repo. The five places a reader should open first:
 
@@ -36,9 +36,9 @@ The change is one committed unit per repo. The five places a reader should open 
 4. [schema.graphql](../../../../WiSaw.cdk/graphql/schema.graphql) — the two additive mutations; nothing else changed there.
 5. The three new migrations in [migrations/](../../../../WiSaw.cdk/migrations) — one drop (rollback), two creates (attestation tables).
 
-## Block 3 — Slice A: the rollback  `[not started]`
+## Block 3 — Slice A: the rollback  `[done — accepted 2026-12-06]`
 
-## Block 4 — Slice B: app-side attestation  `[not started]`
+## Block 4 — Slice B: app-side attestation  `[current]`
 
 ## Block 5 — Slice C: server challenge & verification  `[not started]`
 

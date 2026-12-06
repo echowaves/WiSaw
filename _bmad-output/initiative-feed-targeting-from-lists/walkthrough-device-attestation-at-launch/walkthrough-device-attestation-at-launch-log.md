@@ -36,3 +36,43 @@ Session: 15a0e350-a486-4fd8-a658-9d119d41672f · Timestamp: 2026-12-06T16:43:30-
 - Action: User accepted Block 1 (intent) after the Draw and Formal-review moves.
 - Result: Block 1 checked in narrative; Block 2 (broad strokes) presented. Tree note: walkthrough folder untracked; commits await user's call.
 - Open: Blocks 2-7 unaccepted.
+
+## 5 — branch sync — divergence resolved
+
+Session: 15a0e350-a486-4fd8-a658-9d119d41672f · Timestamp: 2026-12-06T16:47:00-05:00
+
+- Action: Walkthrough artifacts committed (ad2bf096). Both repos had diverged from origin/feat/device-bound-capture because the review patches amended already-pushed commits (remote held pre-review snapshots 17c2e3c5 / b4abcfd+881d95a). Verified remote tips held no unique content (diff = exactly the review patches), then force-pushed with lease per user's choice.
+- Result: Both branches in sync — WiSaw ad2bf096, WiSaw.cdk d4104bc+da6c718. User's migration-removal commit re-materialized as da6c718 (same content/message, new hash); original 881d95a remains reachable via GitHub PR refs if ever needed.
+- Open: Blocks 2-7 unaccepted; Block 2 current.
+
+## 6 — Block 2 — accepted
+
+Session: 15a0e350-a486-4fd8-a658-9d119d41672f · Timestamp: 2026-12-06T16:49:00-05:00
+
+- Action: User accepted Block 2 (broad strokes) without moves.
+- Result: Block 2 checked; Block 3 (Slice A: the rollback) presented. Tree clean, both repos in sync with origin.
+- Open: Blocks 3-7 unaccepted.
+
+## 7 — Block 3 — Test move executed
+
+Session: 15a0e350-a486-4fd8-a658-9d119d41672f · Timestamp: 2026-12-06T16:52:00-05:00
+
+- Action: Rollback check set: reverted-files-vs-main diffs, Option-A residue greps in both repos, old-migration absence, both test suites, INV-1 contract pin.
+- Result: All green. Residue = 0 functional refs (2 historical comments in new migrations only). cdk 451/6-pre-existing, WiSaw 174/1-pre-existing (queueWriteLock fails on clean main too). Block 3 unaccepted yet — awaiting user.
+- Open: Blocks 3-7.
+
+## 8 — Block 3 — accepted
+
+Session: 15a0e350-a486-4fd8-a658-9d119d41672f · Timestamp: 2026-12-06T16:53:00-05:00
+
+- Action: User accepted Block 3 after the Test move confirmed rollback completeness.
+- Result: Block 3 checked; Block 4 (app-side attestation) presented. Tree clean.
+- Open: Blocks 4-7.
+
+## 9 — Block 4 — Demo move executed
+
+Session: 15a0e350-a486-4fd8-a658-9d119d41672f · Timestamp: 2026-12-06T16:57:00-05:00
+
+- Action: Ran the 16 app-side attestation tests under a fake TTY; captured the app's runtime console output per matrix path; saved a mapped transcript.
+- Result: 16/16 passed. Transcript: demo-app-tests.txt (linked from log). All app-side matrix rows (B-1…B-5 + reset edge) executed green this session. Block 4 unaccepted yet.
+- Open: Blocks 4-7.
