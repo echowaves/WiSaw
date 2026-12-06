@@ -7,7 +7,7 @@ review_status: in-progress
 
 # Walkthrough: device attestation at launch
 
-## Block 1 — Intent  `[current]`
+## Block 1 — Intent  `[done — accepted 2026-12-06]`
 
 The device-bound capture gate (Option A: a device-held HMAC secret wired into `createPhoto`)
 shipped on `feat/device-bound-capture` but is the wrong intermediate stage for prod launch.
@@ -26,7 +26,7 @@ DeviceCheck deferred; Apple/Google console prerequisites ready (user-owned setup
 
 *Source: the plan's frozen intent block — [plan-device-attestation-at-launch.md](../plan-device-attestation-at-launch.md).*
 
-## Block 2 — Broad strokes  `[not started]`
+## Block 2 — Broad strokes  `[current]`
 
 The change is one committed unit per repo. The five places a reader should open first:
 
