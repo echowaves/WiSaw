@@ -38,9 +38,9 @@ The change is one committed unit per repo. The five places a reader should open 
 
 ## Block 3 — Slice A: the rollback  `[done — accepted 2026-12-06]`
 
-## Block 4 — Slice B: app-side attestation  `[current]`
+## Block 4 — Slice B: app-side attestation  `[done — accepted 2026-12-06]`
 
-## Block 5 — Slice C: server challenge & verification  `[not started]`
+## Block 5 — Slice C: server challenge & verification  `[current]`
 
 ## Block 6 — Slice D: the review patch pass  `[not started]`
 

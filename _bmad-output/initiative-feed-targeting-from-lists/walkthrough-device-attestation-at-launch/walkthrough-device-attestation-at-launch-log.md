@@ -76,3 +76,27 @@ Session: 15a0e350-a486-4fd8-a658-9d119d41672f · Timestamp: 2026-12-06T16:57:00-
 - Action: Ran the 16 app-side attestation tests under a fake TTY; captured the app's runtime console output per matrix path; saved a mapped transcript.
 - Result: 16/16 passed. Transcript: demo-app-tests.txt (linked from log). All app-side matrix rows (B-1…B-5 + reset edge) executed green this session. Block 4 unaccepted yet.
 - Open: Blocks 4-7.
+
+## 10 — Block 4 — accepted
+
+Session: 15a0e350-a486-4fd8-a658-9d119d41672f · Timestamp: 2026-12-06T16:58:30-05:00
+
+- Action: User accepted Block 4 after the Demo move.
+- Result: Block 4 checked; walkthrough demo artifacts committed (1fa3b9d2, local, unpushed); Block 5 (server slice) presented.
+- Open: Blocks 5-7. Push pending at wrap-up.
+
+## 11 — Block 5 — Second opinion executed
+
+Session: 15a0e350-a486-4fd8-a658-9d119d41672f · Timestamp: 2026-12-06T17:06:00-05:00
+
+- Action: Fresh-context subagent audited the server slice against the six stated guarantees (single-use/bound challenges, concurrency-safe replay, platform verification, secret hygiene, additivity, fail-open client).
+- Result: No high/medium findings. Core guarantees verified sound, including DB-level UNIQUE on (uuid,platform) backing the upsert, node-app-attest chain/nonce/keyId checks, Google verdict+echo+freshness enforcement, and additive-only surface. 7 low/informational findings: keyId stored unvalidated/unbounded (actionable), nonce burn parity with rest of API (known), prune-on-issuance only (documented trade-off), APP_ATTEST_ALLOW_DEVELOPMENT prod foot-gun (documented), non-constant-time base64Equals (operands not attacker-steerable), skew>TTL (known, non-exploitable), nonce-field echo alt spelling (intentional). Block 5 unaccepted yet.
+- Open: Blocks 5-7; keyId-cap hardening offered to user.
+
+## 12 — Block 5 — keyId hardening applied (user: "apply")
+
+Session: 15a0e350-a486-4fd8-a658-9d119d41672f · Timestamp: 2026-12-06T17:17:00-05:00
+
+- Action: Applied second-opinion finding 1: ATTESTATION_KEY_ID_RE (base64url, ≤128) enforced at the mutation entry BEFORE consumeChallenge, so a malformed keyId can't burn the nonce; new test pins reject-before-consume. Suite 452/6-pre-existing, tsc clean, lint clean.
+- Result: Committed 476b588 and pushed (fast-forward). Plan Implementation Notes + cdk record updated. Finding 2 (ALLOW_DEVELOPMENT guard) left as-is per user's single "apply" covering the offered patch.
+- Open: Blocks 5-7; block 5 unaccepted.
