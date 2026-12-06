@@ -116,3 +116,35 @@ Session: 15a0e350-a486-4fd8-a658-9d119d41672f · Timestamp: 2026-12-06T17:19:00-
 - Action: Presented the review patch pass as a historical slice: would-have-broken (Android JWT encoding, lockfile, nonce burn, test-gap + LIFO harness fix), would-have-hurt-later (publicKey persistence, uuid-bound record, pre-flight ordering), deferred items.
 - Result: Awaiting user verdict on block 6.
 - Open: Blocks 6-7.
+
+## 15 — Block 6 — both deferred items resolved (user: "can we fix it now?")
+
+Session: 15a0e350-a486-4fd8-a658-9d119d41672f · Timestamp: 2026-12-06T17:23:00-05:00
+
+- Action: (1) Ran the attestation suite under Node 22.23.5 (npx node@22): require('node-app-attest') resolves; 23/23 pass incl. the real-require env-guard smoke test. (2) Fetched Apple's entitlement reference: distributed builds ignore the appattest-environment value and use production — the plugin's unconditional 'development' is safe; no TestFlight canary needed.
+- Result: deferred-work.md entries marked RESOLVED; plugin comment and both records updated; committed WiSaw 0e813bfd + cdk docs commit, both pushed. Block 6 still unaccepted.
+- Open: Blocks 6-7.
+
+## 16 — Block 6 — accepted; Block 7 presented
+
+Session: 15a0e350-a486-4fd8-a658-9d119d41672f · Timestamp: 2026-12-06T17:24:30-05:00
+
+- Action: User accepted Block 6. Verified periphery: env samples both repos, Lambda env spread (...config in lambdas.ts:53), console-setup doc, app.config.js extra+plugin registration, dependency pins.
+- Result: Block 7 (periphery) presented. Awaiting verdict; wrap-up next if accepted.
+- Open: Block 7.
+
+## 17 — Block 7 — accepted; all blocks complete
+
+Session: 15a0e350-a486-4fd8-a658-9d119d41672f · Timestamp: 2026-12-06T17:26:30-05:00
+
+- Action: User accepted Block 7 (periphery). All 7 blocks accepted. Checked PR state: WiSaw #65 and WiSaw.cdk #19 are open on this branch with the stale "Feat/device bound capture" title and (per research) empty bodies — they now carry the rollback+attestation state after the force-push.
+- Result: Narrative marked blocks-complete; Wrap-up move offered: update both PR titles/bodies to describe the actual change. Awaiting user's go.
+- Open: wrap-up (PR updates) pending user decision.
+
+## 18 — Wrap-up — PRs updated; review complete
+
+Session: 15a0e350-a486-4fd8-a658-9d119d41672f · Timestamp: 2026-12-06T17:32:00-05:00
+
+- Action: Retitled and re-bodied both open PRs per user's go: WiSaw #65 and WiSaw.cdk #19 → "Device attestation at launch (replaces the device-bound capture gate)", bodies written from the plan's frozen intent, Code Review ledger, and both records. No merges (manual per policy).
+- Result: Review complete — all 7 blocks accepted, narrative status complete. Branch state: WiSaw ad2bf096..0e813bfd pushed (plus walkthrough doc commits), WiSaw.cdk 476b588..78da1b6 pushed; both PRs carry current state.
+- Open: none from this review. Follow-up epic (binding mutations to attestation) is the user's next planning step.

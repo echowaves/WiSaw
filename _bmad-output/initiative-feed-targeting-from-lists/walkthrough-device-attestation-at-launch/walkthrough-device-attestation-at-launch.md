@@ -2,7 +2,7 @@
 title: 'Walkthrough: device attestation at launch'
 target: 'WiSaw 17c2e3c5 + WiSaw.cdk b4abcfd on feat/device-bound-capture (local, unpushed)'
 created: '2026-12-06'
-review_status: in-progress
+review_status: complete
 ---
 
 # Walkthrough: device attestation at launch
@@ -42,6 +42,6 @@ The change is one committed unit per repo. The five places a reader should open 
 
 ## Block 5 — Slice C: server challenge & verification  `[done — accepted 2026-12-06]`
 
-## Block 6 — Slice D: the review patch pass  `[current]`
+## Block 6 — Slice D: the review patch pass  `[done — accepted 2026-12-06]`
 
-## Block 7 — Periphery  `[not started]`
+## Block 7 — Periphery  `[done — accepted 2026-12-06]`
