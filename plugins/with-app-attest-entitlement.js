@@ -4,11 +4,11 @@
 //
 // The environment value is `props.environment` when given, else unconditionally
 // 'development' (app.config.js registers the plugin without props — nothing reads a
-// build profile). Dev/sandbox builds attest against Apple's sandbox servers; the
-// assumption that distribution builds are forced to production by App Store
-// provisioning regardless is UNVERIFIED for TestFlight — deferred-work.md tracks the
-// Apple-docs check and a TestFlight canary. The server toggles
-// APP_ATTEST_ALLOW_DEVELOPMENT to match the build's environment.
+// build profile). That is safe for every distribution channel: Apple's entitlement
+// reference (com.apple.developer.devicecheck.appattest-environment) states that after
+// distributing through TestFlight, the App Store, or the Enterprise Program the app
+// ignores the entitlement and uses production. Only dev/sandbox builds (which pair
+// with the server's APP_ATTEST_ALLOW_DEVELOPMENT toggle) use the development value.
 const { withEntitlementsPlist } = require('@expo/config-plugins')
 
 const ENTITLEMENT_KEY = 'com.apple.developer.devicecheck.appattest-environment'

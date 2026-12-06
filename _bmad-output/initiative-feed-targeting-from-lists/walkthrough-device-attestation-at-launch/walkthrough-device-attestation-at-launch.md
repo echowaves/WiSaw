@@ -40,8 +40,8 @@ The change is one committed unit per repo. The five places a reader should open 
 
 ## Block 4 — Slice B: app-side attestation  `[done — accepted 2026-12-06]`
 
-## Block 5 — Slice C: server challenge & verification  `[current]`
+## Block 5 — Slice C: server challenge & verification  `[done — accepted 2026-12-06]`
 
-## Block 6 — Slice D: the review patch pass  `[not started]`
+## Block 6 — Slice D: the review patch pass  `[current]`
 
 ## Block 7 — Periphery  `[not started]`

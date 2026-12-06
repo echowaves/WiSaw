@@ -100,3 +100,19 @@ Session: 15a0e350-a486-4fd8-a658-9d119d41672f · Timestamp: 2026-12-06T17:17:00-
 - Action: Applied second-opinion finding 1: ATTESTATION_KEY_ID_RE (base64url, ≤128) enforced at the mutation entry BEFORE consumeChallenge, so a malformed keyId can't burn the nonce; new test pins reject-before-consume. Suite 452/6-pre-existing, tsc clean, lint clean.
 - Result: Committed 476b588 and pushed (fast-forward). Plan Implementation Notes + cdk record updated. Finding 2 (ALLOW_DEVELOPMENT guard) left as-is per user's single "apply" covering the offered patch.
 - Open: Blocks 5-7; block 5 unaccepted.
+
+## 13 — Block 5 — accepted
+
+Session: 15a0e350-a486-4fd8-a658-9d119d41672f · Timestamp: 2026-12-06T17:18:30-05:00
+
+- Action: User accepted Block 5 after the second opinion and keyId hardening (476b588).
+- Result: Block 5 checked; Block 6 (review patch pass) presented. WiSaw docs commit 2528cad4 local, unpushed.
+- Open: Blocks 6-7.
+
+## 14 — Block 6 — presented
+
+Session: 15a0e350-a486-4fd8-a658-9d119d41672f · Timestamp: 2026-12-06T17:19:00-05:00
+
+- Action: Presented the review patch pass as a historical slice: would-have-broken (Android JWT encoding, lockfile, nonce burn, test-gap + LIFO harness fix), would-have-hurt-later (publicKey persistence, uuid-bound record, pre-flight ordering), deferred items.
+- Result: Awaiting user verdict on block 6.
+- Open: Blocks 6-7.
