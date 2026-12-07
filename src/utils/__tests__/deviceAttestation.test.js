@@ -180,6 +180,25 @@ describe('attestAtLaunch — silent failure handling (B-3/B-4)', () => {
     expect(SecureStore.deleteItemAsync).toHaveBeenCalledWith(CONST.ATTESTATION_RECORD_KEY)
   })
 
+  it('does not save the local record when the server soft-rejects with false', async () => {
+    SecureStore.getItemAsync.mockImplementation(async (key) =>
+      key === CONST.ATTESTATION_RECORD_KEY ? null : 'stored-key-id'
+    )
+    CONST.gqlClient.mutate.mockImplementation(async ({ variables }) => {
+      if ('attestation' in variables) return { data: { recordDeviceAttestation: false } }
+      return { data: { getAttestationChallenge: NONCE } }
+    })
+
+    await expect(attestAtLaunch(UUID)).resolves.toBeUndefined()
+
+    // A Boolean! false is a server-side reject, not a success: writing the record
+    // would skip attestation forever while the backend holds nothing.
+    expect(SecureStore.setItemAsync).not.toHaveBeenCalledWith(
+      CONST.ATTESTATION_RECORD_KEY,
+      expect.anything()
+    )
+  })
+
   it('is a no-op without a uuid', async () => {
     await expect(attestAtLaunch('')).resolves.toBeUndefined()
     await expect(attestAtLaunch(null)).resolves.toBeUndefined()

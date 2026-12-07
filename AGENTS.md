@@ -49,6 +49,7 @@ Photo-and-wave social app in React Native — Expo SDK 58, React Native 0.88, Ex
 - Theme tokens: `LIGHT_THEME` and `DARK_THEME` in `src/theme/sharedStyles.js`.
 - GraphQL schema: `../WiSaw.cdk/graphql/schema.graphql`.
 - Device-bound photo capture spans both repos: the app signs a capture record (`src/utils/deviceCredential.js`, signed at queue time in `src/screens/PhotosList/upload/photoUploadService.js`); the backend rebuilds the same canonical bytes in `../WiSaw.cdk/lambda-fns/utilities/captureRecord.ts`. A change to the record contract must land in both.
+- Device attestation spans both repos too (branch `feat/device-bound-capture`): the app attests at launch (`src/utils/deviceAttestation.js`) and every secret set/reset resets it — `src/screens/Secret/reducer.js` clears the local record on all three paths and `resetSecret` calls the backend's `revokeDeviceAttestation` (`../WiSaw.cdk/lambda-fns/controllers/attestation/`); `recordDeviceAttestation`'s `Boolean!` result must be checked (`!== true` throws). Plans: `_bmad-output/initiative-feed-targeting-from-lists/plan-attestation-reset-on-secret-change.md` (app) and `../WiSaw.cdk/_bmad-output/plan-attestation-reset-on-secret-change.md` (backend).
 - Specs: `docs/specs/<feature>/spec.md` is current EARS-style, but some name deleted files — trust the source over a spec. Top-level `docs/*.md` are dated fix summaries, not guidance.
 
 ## Running and verifying

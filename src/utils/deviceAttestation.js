@@ -162,10 +162,16 @@ async function attestAndroid (nonce) {
 }
 
 async function recordOnServer (uuid, platform, nonce, proof) {
-  await CONST.gqlClient.mutate({
+  const result = await CONST.gqlClient.mutate({
     mutation: RECORD_DEVICE_ATTESTATION,
     variables: { uuid, platform, nonce, attestation: proof.attestation, keyId: proof.keyId }
   })
+  // The schema returns Boolean!: a false (server-side soft reject) must NOT be
+  // recorded locally — otherwise the client skips forever while the backend
+  // holds no attestation. Throwing defers to next launch like any failure.
+  if (result?.data?.recordDeviceAttestation !== true) {
+    throw new Error('Server did not accept the attestation')
+  }
 }
 
 // The record carries the uuid it was attested for: the skip check compares it, so

@@ -7,3 +7,12 @@
 
 - ~~The iOS App Attest entitlement plugin writes `development` unconditionally~~ — RESOLVED 2026-12-06: Apple's entitlement reference (com.apple.developer.devicecheck.appattest-environment) states distributed builds ignore the entitlement and use production; the unconditional `development` value is safe. No canary needed.
 - No `docs/specs/<feature>/spec.md` behavior spec exists for device attestation (challenge TTL, single-use semantics, silent-failure contract, base64 wire encoding, entitlement pairing). Pre-existing convention gap, not caused by this change.
+
+## Deferred from: bmad-build review of plan-attestation-reset-on-secret-change (2026-12-06)
+
+- source_plan: `_bmad-output/initiative-feed-targeting-from-lists/plan-attestation-reset-on-secret-change.md`
+  summary: `revokeDeviceAttestation` deletes any uuid's attestation rows with the uuid as the sole credential (no device proof or auth); consistent with the existing attestation mutations' trust model, but a dedicated auth/proof design pass should revisit all three mutations together.
+  evidence: `../WiSaw.cdk/lambda-fns/controllers/attestation/revokeDeviceAttestation.ts` validates only uuid format; any caller knowing a uuid can revoke its attestation. Low harm today (forces re-attestation, none of the mutations are yet bound to anything else), deferred rather than patched because the fix (proof-of-device or auth on a destructive mutation) is a design decision beyond this change's scope.
+- source_plan: `_bmad-output/initiative-feed-targeting-from-lists/plan-attestation-reset-on-secret-change.md`
+  summary: From the motivating bmad-review, unfixed by design: write-once attestation record has no expiry/re-validation (a later-degraded device skips forever), no `isSupported` guard on the Android pre-flight, hand-rolled base64url/UTF-8 encoders untested against the backend decoder for edge inputs, enclave-key-id linkability across reset is undocumented, `PLAY_CLOUD_PROJECT_NUMBER` falsy-default can silently disable Android attestation in unsourced builds.
+  evidence: adversarial/edge-case-hunter findings 5-14 of the 2026-12-06 review of `feat/device-bound-capture`; each is a real behavior gap but orthogonal to the set/reset directive this plan implemented, and several are deliberate silent-by-design trade-offs from the original plan.
