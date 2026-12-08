@@ -297,6 +297,29 @@ describe('triggerLaunchAttestation — the layout-side guard', () => {
   })
 })
 
+describe('attestAtLaunch — concurrency', () => {
+  it('shares one in-flight attestation for concurrent calls with the same uuid', async () => {
+    // Both callers await the same run: exactly one challenge is fetched and
+    // exactly one record attempt is made, not two.
+    await Promise.all([attestAtLaunch(UUID), attestAtLaunch(UUID)])
+
+    const challenges = challengeCalls.filter((vars) => !('attestation' in vars))
+    expect(challenges).toHaveLength(1)
+    expect(challenges[0]).toMatchObject({ uuid: UUID, platform: 'ios' })
+  })
+
+  it('releases the in-flight slot so a later sequential call runs its own flow', async () => {
+    // The stored record always reads back as absent in this suite, so a second
+    // sequential call must fetch its own challenge — proving the slot was
+    // cleared rather than wedged open by the first run.
+    await attestAtLaunch(UUID)
+    await attestAtLaunch(UUID)
+
+    const challenges = challengeCalls.filter((vars) => !('attestation' in vars))
+    expect(challenges).toHaveLength(2)
+  })
+})
+
 describe('attestAtLaunch — key id persistence', () => {
   it('attests anyway when the freshly minted key id cannot be persisted', async () => {
     SecureStore.getItemAsync.mockResolvedValue(null)

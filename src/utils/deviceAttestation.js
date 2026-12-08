@@ -241,6 +241,10 @@ async function attestOnce (uuid) {
   console.log('Device attestation recorded for platform', platform)
 }
 
+// In-flight dedup: two concurrent initialize calls for the same identity (fast
+// remount, dev reload) share one challenge instead of burning a second one.
+const inFlight = new Map()
+
 // Entry point called from app startup with the hydrated device uuid. Never throws,
 // never toasts: on failure the record stays absent and the next launch tries again
 // (server-side nonce TTL makes retry-by-relaunch the only retry needed).
@@ -249,12 +253,24 @@ export async function attestAtLaunch (uuid) {
     console.log('Attestation skipped: no device uuid yet')
     return
   }
+  const running = inFlight.get(uuid)
+  if (running) return running
+
+  const run = (async () => {
+    try {
+      await attestOnce(uuid)
+    } catch (error) {
+      // A rejected proof usually means the stored key was superseded (reinstall, key
+      // loss) — drop the record so the next launch regenerates and re-attests.
+      console.log('Device attestation deferred to next launch:', error?.message ?? error)
+      await clearStoredRecord()
+    }
+  })()
+
+  inFlight.set(uuid, run)
   try {
-    await attestOnce(uuid)
-  } catch (error) {
-    // A rejected proof usually means the stored key was superseded (reinstall, key
-    // loss) — drop the record so the next launch regenerates and re-attests.
-    console.log('Device attestation deferred to next launch:', error?.message ?? error)
-    await clearStoredRecord()
+    await run
+  } finally {
+    inFlight.delete(uuid)
   }
 }

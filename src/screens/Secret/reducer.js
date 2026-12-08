@@ -190,6 +190,11 @@ export async function resetSecret ({ topOffset }) {
     // Revoke the abandoned identity's attestation on the backend BEFORE the
     // local uuid is gone — after this call the old uuid is no longer attested
     // server-side. Best-effort: a failed call logs and the local reset proceeds.
+    // Accepted window (review E4): a kill landing between this revoke and the
+    // local deletes below leaves the old uuid intact, and the next launch
+    // re-attests it — inherent to client-initiated best-effort revocation.
+    // Deleting the record first does not close the window (it only moves the
+    // gap), and the re-attestation supersedes the revoked row either way.
     let oldUuid = null
     try {
       oldUuid = await SecureStore.getItemAsync(CONST.UUID_KEY)
