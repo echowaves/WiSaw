@@ -297,6 +297,28 @@ describe('triggerLaunchAttestation — the layout-side guard', () => {
   })
 })
 
+describe('attestAtLaunch — key id persistence', () => {
+  it('attests anyway when the freshly minted key id cannot be persisted', async () => {
+    SecureStore.getItemAsync.mockResolvedValue(null)
+    AppIntegrity.generateKeyAsync.mockResolvedValue('unpersistable-key-id')
+    SecureStore.setItemAsync.mockImplementation(async (key) => {
+      if (key === CONST.ATTESTATION_KEY_ID_KEY) throw new Error('SecureStore write failed')
+    })
+
+    await attestAtLaunch(UUID)
+
+    // The flow completes: the device is recorded even though the key id was not
+    // persisted (the skip check is record-bound, so a re-mint happens next launch).
+    const [, recordVars] = challengeCalls
+    expect(recordVars.keyId).toBe('unpersistable-key-id')
+    expect(recordVars).toMatchObject({ uuid: UUID, platform: 'ios' })
+    expect(SecureStore.setItemAsync).toHaveBeenCalledWith(
+      CONST.ATTESTATION_RECORD_KEY,
+      expect.stringContaining('"platform":"ios"')
+    )
+  })
+})
+
 describe('stringToBase64Url wire encoding', () => {
   const { stringToBase64Url } = require('../deviceAttestation')
 
@@ -307,5 +329,27 @@ describe('stringToBase64Url wire encoding', () => {
     expect(stringToBase64Url('foo')).toBe('Zm9v')
     expect(stringToBase64Url('fake-jwt')).toBe('ZmFrZS1qd3Q')
     expect(stringToBase64Url('a.b_c~d')).toBe(Buffer.from('a.b_c~d', 'utf8').toString('base64url'))
+  })
+
+  it('encodes the shared contract JWT to the exact bytes pinned in WiSaw.cdk', () => {
+    // Fixed cross-repo vectors, mirrored in WiSaw.cdk tests/device-attestation.js
+    // ('cross-repo Play Integrity wire contract'). A one-sided change to the
+    // encoder or to the server decode fails a suite instead of silently
+    // breaking the Android wire path in prod.
+    const nodeCrypto = require('crypto')
+    const CONTRACT_JWT = 'eyJhbGciOiJFUzI1NiJ9.eyJub25jZSI6ImF0dGVzdGF0aW9uLWNvbnRyYWN0LWNoYWxsZW5nZS12ZWN0b3ItMjAyNiIsInRrIjoiZmFrZSJ9.c2hnLWZha2Utc2lnbmF0dXJlLXNlZ21lbnQ'
+    const CONTRACT_JWT_B64URL = 'ZXlKaGJHY2lPaUpGVXpJMU5pSjkuZXlKdWIyNWpaU0k2SW1GMGRHVnpkR0YwYVc5dUxXTnZiblJ5WVdOMExXTm9ZV3hzWlc1blpTMTJaV04wYjNJdE1qQXlOaUlzSW5Scklqb2labUZyWlNKOS5jMmhuTFdaaGEyVXRjMmxuYm1GMGRYSmxMWE5sWjIxbGJuUQ'
+
+    // The hand-rolled encoder agrees with Node's base64url on the contract JWT…
+    expect(stringToBase64Url(CONTRACT_JWT)).toBe(CONTRACT_JWT_B64URL)
+    // …and the pinned bytes really are the JWT (guards against a bad paste).
+    expect(Buffer.from(CONTRACT_JWT_B64URL, 'base64url').toString('utf8')).toBe(CONTRACT_JWT)
+
+    // The requestHash the app derives for the shared challenge is the one the
+    // server pins (standard base64, as digest('base64') produces).
+    const hash = nodeCrypto.createHash('sha256')
+      .update('attestation-contract-challenge-vector-2026', 'utf8')
+      .digest('base64')
+    expect(hash).toBe('AP71/6eyDHVULnxdKgN0OTQNvCoei0gczx8joq5E/s4=')
   })
 })

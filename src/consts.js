@@ -31,7 +31,9 @@ export const UUID_KEY = 'wisaw_device_uuid'
 export const NICK_NAME_KEY = 'wisaw_nick_name'
 
 // Launch device attestation (Apple App Attest / Google Play Integrity). The record key
-// holds a plain { platform, keyId, attestedAt } marker in SecureStore — no secret material.
+// holds a plain { uuid, platform, keyId, attestedAt } marker in SecureStore — no secret
+// material. The uuid field is load-bearing: attestOnce's skip check compares it, so a
+// record never matches a different identity.
 export const ATTESTATION_RECORD_KEY = 'wisaw_attestation_record'
 export const ATTESTATION_KEY_ID_KEY = 'wisaw_attestation_key_id'
 

@@ -113,6 +113,20 @@ export async function registerSecret ({ secret, topOffset, nickName, uuid }) {
     // console.log(returnedSecret.uuid)
     // console.log(returnedSecret.nickName)
 
+    // A changed device uuid means the old identity is abandoned: best-effort
+    // revoke so the backend does not keep attesting a uuid nobody uses (same
+    // guarantee resetSecret gives). A same-uuid echo skips the revoke — the
+    // next-launch re-attestation supersedes that row anyway.
+    let previousUuid = null
+    try {
+      previousUuid = await SecureStore.getItemAsync(CONST.UUID_KEY)
+    } catch (error) {
+      console.log('Could not read uuid for attestation revocation:', error?.message ?? error)
+    }
+    if (previousUuid && previousUuid !== returnedSecret.uuid) {
+      await revokeAttestation(previousUuid)
+    }
+
     await Promise.all([storeUUID(returnedSecret.uuid), storeNickName(returnedSecret.nickName)])
     // A secret attach is an identity change: drop any attestation recorded for a
     // previous identity (or a same-uuid echo) so the next launch re-attests.

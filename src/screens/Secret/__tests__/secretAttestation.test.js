@@ -74,6 +74,40 @@ describe('secret set paths — attestation reset', () => {
     expect(SecureStore.setItemAsync).toHaveBeenCalledWith(CONST.NICK_NAME_KEY, 'ada')
   })
 
+  // Detect the revoke mutation by its variables shape, not the tag's runtime
+  // form (the real Apollo gql may return a DocumentNode, not a template array).
+  const isRevoke = (vars) => vars && 'uuid' in vars && !('nickName' in vars)
+  const OLD_UUID = '11111111-2222-4333-8444-555566667777'
+
+  it('registerSecret revokes the abandoned old uuid on the backend when the identity changes', async () => {
+    SecureStore.getItemAsync.mockResolvedValue(OLD_UUID)
+    CONST.gqlClient.mutate.mockImplementation(async ({ variables }) => {
+      if (isRevoke(variables)) return { data: { revokeDeviceAttestation: true } }
+      return { data: { registerSecret: { uuid: UUID, nickName: 'ada' } } }
+    })
+
+    await registerSecret({ secret: 's3cret', topOffset: 0, nickName: 'ada', uuid: UUID })
+
+    const revoked = CONST.gqlClient.mutate.mock.calls
+      .map(([opts]) => opts.variables)
+      .filter(isRevoke)
+    expect(revoked).toEqual([{ uuid: OLD_UUID }])
+  })
+
+  it('registerSecret skips the revoke for a same-uuid echo', async () => {
+    SecureStore.getItemAsync.mockResolvedValue(UUID)
+    CONST.gqlClient.mutate.mockResolvedValue({
+      data: { registerSecret: { uuid: UUID, nickName: 'ada' } }
+    })
+
+    await registerSecret({ secret: 's3cret', topOffset: 0, nickName: 'ada', uuid: UUID })
+
+    const revokes = CONST.gqlClient.mutate.mock.calls
+      .map(([opts]) => opts.variables)
+      .filter(isRevoke)
+    expect(revokes).toHaveLength(0)
+  })
+
   it('registerSecret still surfaces the failure and stores nothing when the mutation rejects', async () => {
     CONST.gqlClient.mutate.mockRejectedValueOnce(new Error('network down'))
 

@@ -76,7 +76,15 @@ async function readStoredKeyId () {
 
 async function mintKeyId () {
   const keyId = await AppIntegrity.generateKeyAsync()
-  await SecureStore.setItemAsync(CONST.ATTESTATION_KEY_ID_KEY, keyId)
+  try {
+    await SecureStore.setItemAsync(CONST.ATTESTATION_KEY_ID_KEY, keyId)
+  } catch (error) {
+    // The persist failed: attesting anyway still records the device (the record
+    // is uuid-bound and its skip check prevents re-minting for this identity),
+    // while logging distinctly so a persist problem is not hidden as a normal
+    // attestation failure.
+    console.log('Attestation key id not persisted; attesting with unpersisted key:', error?.message ?? error)
+  }
   return keyId
 }
 
