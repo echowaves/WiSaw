@@ -102,6 +102,27 @@ describe('attestAtLaunch — iOS', () => {
     )
   })
 
+  it('sends the real-shape App Attest keyId verbatim — padded base64, never re-encoded', async () => {
+    // DCAppAttestService hands back base64 of the SHA-256 digest of the public
+    // key: standard alphabet with '=' padding. The backend gate must see the
+    // exact string the enclave produced — any client-side re-encoding or
+    // trimming breaks verification server-side.
+    const nodeCrypto = require('crypto')
+    const realKeyId = nodeCrypto.createHash('sha256').update('golden-attestation-key-fixture').digest('base64')
+    expect(realKeyId.length).toBe(44)
+    SecureStore.getItemAsync.mockImplementation(async (key) => {
+      if (key === CONST.ATTESTATION_RECORD_KEY) return null
+      if (key === CONST.ATTESTATION_KEY_ID_KEY) return realKeyId
+      return null
+    })
+
+    await attestAtLaunch(UUID)
+
+    const [, recordVars] = challengeCalls
+    expect(recordVars.keyId).toBe(realKeyId)
+    expect(AppIntegrity.attestKeyAsync).toHaveBeenCalledWith(realKeyId, NONCE)
+  })
+
   it('mints and persists a key when none is stored', async () => {
     SecureStore.getItemAsync.mockResolvedValue(null)
     AppIntegrity.generateKeyAsync.mockResolvedValue('fresh-key-id')
