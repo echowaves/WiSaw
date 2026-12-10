@@ -118,3 +118,10 @@ The deferred auth/proof item (finding 6 above) was resolved as a design decision
 - `updateSecret` (secret rotation) does **not** revoke attestations — only `registerSecret` with a different uuid and `resetSecret` do. No client change needed for that; it corrects prior documentation.
 
 PR #19 was reverted to pure additive attestation on 2026-12-09 (WiSaw.cdk `31b7033`/`3fde6b7`); the deviceIdString model is a follow-up implementation task across both repos, paired with this plan.
+
+**Supersession (2026-12-09):** the follow-up is now implemented (`../WiSaw.cdk/_bmad-output/seo-indexing/plan-device-id-string-attestation.md`), and two acceptance criteria above are superseded by it — do not treat them as current requirements:
+
+- "WHEN registerSecret or updateSecret succeeds, the stored ATTESTATION_RECORD_KEY shall be deleted" — `updateSecret` (secret rotation) no longer clears the record; only `registerSecret` with a different uuid and `resetSecret` do.
+- "WHEN revokeDeviceAttestation is called with a valid uuid … delete all DeviceAttestations rows for that uuid" — revoke is now per-device: it deletes the row keyed by (uuid, platform, deviceIdStringHash), not every row for the uuid.
+
+The remaining three ACs (Boolean! check, resetSecret's best-effort revoke-before-delete, cancelled layout effect) still hold.
