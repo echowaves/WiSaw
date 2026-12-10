@@ -3,7 +3,7 @@
 // resetSecret's attestation handling (attestation-reset-on-secret-change plan, revised by
 // the deviceIdString model): the abandoned identity's attestation is per-device-revoked on
 // the backend (old uuid + platform + this device's deviceIdString) before the local keys
-// go, and the local record plus stored credentials are deleted. Correctness of
+// go, and the local record plus any leftover stored credentials are deleted. Correctness of
 // re-attestation comes from attestOnce's uuid-bound skip check (a fresh uuid never matches
 // the stored record); the local delete keeps SecureStore clean. The deviceIdString and the
 // App Attest key id deliberately survive: both identify the DEVICE, not the identity.
@@ -89,7 +89,8 @@ describe('resetSecret — attestation handling', () => {
 
     expect(deleted).toContain(CONST.UUID_KEY)
     expect(deleted).toContain(CONST.NICK_NAME_KEY)
-    // The stored credentials belong to the abandoned identity — gone with it.
+    // The stored-credential cleanup stays: a pre-2026-12-10 device may still hold a
+    // secret beside the abandoned identity, and the reset must erase it with it.
     expect(deleted).toContain(CONST.SECRET_KEY)
     expect(deleted).toContain(CONST.ATTESTATION_RECORD_KEY)
     // The device-bound keys outlive the identity and are reused by re-attestation:

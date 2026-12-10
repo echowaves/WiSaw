@@ -130,28 +130,10 @@ async function ensureDeviceIdString () {
   return (await getStoredDeviceIdString()) ?? (await mintDeviceIdString())
 }
 
-// Stored credentials for the joining gate (decision 2026-12-09): both nickName and secret
-// are attached when both are present so a restored device can join its identity; if either
-// is absent, neither is sent (a partial pair would only fail verification).
-async function getStoredCredentials () {
-  try {
-    const [nickName, secret] = await Promise.all([
-      SecureStore.getItemAsync(CONST.NICK_NAME_KEY),
-      SecureStore.getItemAsync(CONST.SECRET_KEY)
-    ])
-    if (typeof nickName === 'string' && nickName !== '' && typeof secret === 'string' && secret !== '') {
-      return { nickName, secret }
-    }
-  } catch (error) {
-    console.log('Stored credentials unreadable, attesting without them:', error?.message ?? error)
-  }
-  return null
-}
-
-async function fetchChallenge (uuid, platform, deviceIdString, credentials) {
+async function fetchChallenge (uuid, platform, deviceIdString) {
   const result = await CONST.gqlClient.mutate({
     mutation: GET_ATTESTATION_CHALLENGE,
-    variables: { uuid, platform, deviceIdString, ...credentials }
+    variables: { uuid, platform, deviceIdString, nickName: null, secret: null }
   })
   const nonce = result?.data?.getAttestationChallenge
   if (!nonce || typeof nonce !== 'string') throw new Error('Challenge response missing nonce')
@@ -225,10 +207,10 @@ async function attestAndroid (nonce) {
   return { attestation: stringToBase64Url(token), keyId: null }
 }
 
-async function recordOnServer (uuid, platform, nonce, proof, deviceIdString, credentials) {
+async function recordOnServer (uuid, platform, nonce, proof, deviceIdString) {
   const result = await CONST.gqlClient.mutate({
     mutation: RECORD_DEVICE_ATTESTATION,
-    variables: { uuid, platform, nonce, attestation: proof.attestation, keyId: proof.keyId, deviceIdString, ...credentials }
+    variables: { uuid, platform, nonce, attestation: proof.attestation, keyId: proof.keyId, deviceIdString, nickName: null, secret: null }
   })
   // The schema returns Boolean!: a false (server-side soft reject) must NOT be
   // recorded locally — otherwise the client skips forever while the backend
@@ -292,12 +274,12 @@ async function attestOnce (uuid) {
   }
 
   const deviceIdString = await ensureDeviceIdString()
-  // Stored credentials let a restored device join its identity (joining gate); a fresh
-  // anonymous device has none and attests without them.
-  const credentials = await getStoredCredentials()
-  const nonce = await fetchChallenge(uuid, platform, deviceIdString, credentials)
+  // nickName/secret are never persisted (decision 2026-12-10): a device that still
+  // holds its attestation row re-attests without credentials. Joining/rebuilding an
+  // identity on a fresh or trimmed device is the user-typed nick+secret's only role.
+  const nonce = await fetchChallenge(uuid, platform, deviceIdString)
   const proof = platform === 'ios' ? await attestIOS(nonce) : await attestAndroid(nonce)
-  await recordOnServer(uuid, platform, nonce, proof, deviceIdString, credentials)
+  await recordOnServer(uuid, platform, nonce, proof, deviceIdString)
   await saveRecord(uuid, platform, proof, deviceIdString)
   console.log('Device attestation recorded for platform', platform)
 }

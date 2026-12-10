@@ -36,9 +36,9 @@ export const NICK_NAME_KEY = 'wisaw_nick_name'
 // secret resets on purpose — it identifies the device, not the identity.
 export const DEVICE_ID_STRING_KEY = 'wisaw_device_id_string'
 
-// The registered identity's secret, persisted beside the uuid/nickName (decision 2026-12-09):
-// launch-time attestation attaches stored nickName+secret when joining an existing identity,
-// so a restored device self-heals on next launch without user action.
+// Legacy key for the identity secret (decision 2026-12-10): nick+secret are human-held and
+// are no longer persisted. resetSecret still deletes this key so a pre-2026-12-10 device
+// that has the old persisted secret erases it when the identity is abandoned.
 export const SECRET_KEY = 'wisaw_secret'
 
 // Launch device attestation (Apple App Attest / Google Play Integrity). The record key

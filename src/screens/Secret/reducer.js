@@ -141,10 +141,8 @@ export async function registerSecret ({ secret, topOffset, nickName, uuid }) {
     }
 
     await Promise.all([storeUUID(returnedSecret.uuid), storeNickName(returnedSecret.nickName)])
-    // Persist the secret beside the identity (decision 2026-12-09): launch-time
-    // attestation attaches stored nickName+secret when joining an existing identity,
-    // so this device self-heals through the joining gate on its next launch.
-    await storeSecret(secret)
+    // The secret is NOT persisted here (decision 2026-12-10): nick+secret remain
+    // human-held and are typed by the user when moving an identity to a new device.
     // A secret attach is an identity change: drop any attestation recorded for a
     // previous identity (or a same-uuid echo) so the next launch re-attests.
     await clearAttestationRecord()
@@ -186,11 +184,10 @@ export async function updateSecret ({ nickName, oldSecret, secret, uuid, topOffs
     ).data.updateSecret
 
     await Promise.all([storeUUID(updatedSecret.uuid), storeNickName(updatedSecret.nickName)])
-    // Persist the rotated secret so the stored credentials stay current for the
-    // joining gate. A rotation does NOT touch attestations: the attestation is
-    // keyed on the per-device deviceIdString, not on nick+secret, and the same-uuid
-    // skip check stays valid — no record clear here (that was the old model).
-    await storeSecret(secret)
+    // The rotated secret is NOT persisted (decision 2026-12-10): nick+secret remain
+    // human-held. A rotation does NOT touch attestations: the attestation is keyed
+    // on the per-device deviceIdString, not on nick+secret, and the same-uuid skip
+    // check stays valid — no record clear here (that was the old model).
 
     showSuccessToast('Secret updated.', { topOffset })
 
@@ -281,19 +278,6 @@ export async function getUUID () {
     }
   }
   return uuid
-}
-
-// The secret is the only credential that identifies this device's identity across
-// devices; it lives in SecureStore (Keychain/Keystore) beside the uuid/nickName.
-const storeSecret = async (secret) => {
-  try {
-    await SecureStore.setItemAsync(CONST.SECRET_KEY, secret)
-  } catch (err15) {
-    console.error('secret', { err15 })
-    // A persist failure must not fail the register/update itself — the identity is
-    // stored server-side; only the local self-healing credentials would be missing.
-    showErrorToast('Secret stored, but not kept on this device', { text2: 'Re-enter it after a reinstall to restore this identity here' })
-  }
 }
 
 const storeNickName = async (nickName) => {

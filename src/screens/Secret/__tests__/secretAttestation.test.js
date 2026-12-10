@@ -1,11 +1,11 @@
 /* eslint-env jest */
 
 // The secret set paths and device attestation (attestation-reset-on-secret-change plan,
-// revised by the deviceIdString model): registerSecret persists the identity AND the
-// secret (stored credentials feed launch-time joining), clears the local record so the
-// next launch re-attests under the new uuid, and per-device-revokes the abandoned old
-// uuid. updateSecret persists the rotated secret but does NOT touch the attestation —
-// it is keyed on the per-device deviceIdString, not on nick+secret.
+// revised by the deviceIdString model and by decision 2026-12-10 — nick+secret are
+// human-held and never persisted): registerSecret persists the identity only, clears the
+// local record so the next launch re-attests under the new uuid, and per-device-revokes
+// the abandoned old uuid. updateSecret persists the rotated identity but does NOT touch
+// the attestation — it is keyed on the per-device deviceIdString, not on nick+secret.
 
 global.__DEV__ = false
 
@@ -64,12 +64,12 @@ describe('secret set paths — attestation reset', () => {
     // The clear must not have displaced the identity persistence itself.
     expect(SecureStore.setItemAsync).toHaveBeenCalledWith(CONST.UUID_KEY, UUID)
     expect(SecureStore.setItemAsync).toHaveBeenCalledWith(CONST.NICK_NAME_KEY, 'ada')
-    // The secret is persisted beside the identity: launch-time attestation attaches
-    // stored nickName+secret when joining an existing identity (joining gate).
-    expect(SecureStore.setItemAsync).toHaveBeenCalledWith(CONST.SECRET_KEY, 's3cret')
+    // The secret is NOT persisted (decision 2026-12-10): it remains human-held and
+    // user-typed when the identity moves to a new device.
+    expect(SecureStore.setItemAsync).not.toHaveBeenCalledWith(CONST.SECRET_KEY, expect.anything())
   })
 
-  it('updateSecret persists the rotated secret but does NOT touch the attestation record', async () => {
+  it('updateSecret persists the rotated identity but does NOT persist the secret nor touch the attestation record', async () => {
     // Under the deviceIdString model a rotation is not an identity change: the
     // attestation row is keyed on the per-device deviceIdString, and the same-uuid
     // skip check stays valid — clearing here would force needless re-attestation.
@@ -83,8 +83,9 @@ describe('secret set paths — attestation reset', () => {
     expect(deleted).not.toContain(CONST.ATTESTATION_KEY_ID_KEY)
     expect(SecureStore.setItemAsync).toHaveBeenCalledWith(CONST.UUID_KEY, UUID)
     expect(SecureStore.setItemAsync).toHaveBeenCalledWith(CONST.NICK_NAME_KEY, 'ada')
-    // The stored credentials must stay current for the joining gate.
-    expect(SecureStore.setItemAsync).toHaveBeenCalledWith(CONST.SECRET_KEY, 'new')
+    // The rotated secret is NOT persisted (decision 2026-12-10): nick+secret remain
+    // human-held and user-typed when moving the identity to a new device.
+    expect(SecureStore.setItemAsync).not.toHaveBeenCalledWith(CONST.SECRET_KEY, expect.anything())
   })
 
   // Detect the revoke mutation by its variables shape, not the tag's runtime

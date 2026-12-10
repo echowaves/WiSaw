@@ -132,8 +132,10 @@ describe('attestAtLaunch — iOS', () => {
     expect(challengeCalls[0].deviceIdString).toBe(firstChallenge.deviceIdString)
   })
 
-  it('attaches stored nickName+secret when both are present, and neither when either is absent (CLIENT-3)', async () => {
-    // Both present: a restored device joins its identity through the joining gate.
+  it('never attaches nickName+secret at launch, even if stored values exist (CLIENT-3 revised 2026-12-10)', async () => {
+    // nick+secret are human-held and never read at launch (decision 2026-12-10):
+    // a device that still has its attestation row re-attests without them, and
+    // even stale stored values must not leak into the mutations.
     SecureStore.getItemAsync.mockImplementation(async (key) => {
       if (key === CONST.NICK_NAME_KEY) return 'ada'
       if (key === CONST.SECRET_KEY) return 's3cret'
@@ -141,23 +143,14 @@ describe('attestAtLaunch — iOS', () => {
       return null
     })
     await attestAtLaunch(UUID)
-    expect(challengeCalls[0]).toMatchObject({ nickName: 'ada', secret: 's3cret' })
-    expect(challengeCalls[1]).toMatchObject({ nickName: 'ada', secret: 's3cret' })
-
-    // Only the nickName stored (secret absent): a partial pair would only fail
-    // verification, so neither is sent.
-    jest.clearAllMocks()
-    challengeCalls = []
-    SecureStore.getItemAsync.mockImplementation(async (key) => {
-      if (key === CONST.NICK_NAME_KEY) return 'ada'
-      if (key === CONST.ATTESTATION_KEY_ID_KEY) return 'stored-key-id'
-      return null
-    })
-    await attestAtLaunch(UUID)
-    expect(challengeCalls[0].nickName).toBeUndefined()
-    expect(challengeCalls[0].secret).toBeUndefined()
-    expect(challengeCalls[1].nickName).toBeUndefined()
-    expect(challengeCalls[1].secret).toBeUndefined()
+    expect(challengeCalls[0].nickName).toBeNull()
+    expect(challengeCalls[0].secret).toBeNull()
+    expect(challengeCalls[1].nickName).toBeNull()
+    expect(challengeCalls[1].secret).toBeNull()
+    // The stored credential keys are never read on the launch path.
+    const readKeys = SecureStore.getItemAsync.mock.calls.map(([key]) => key)
+    expect(readKeys).not.toContain(CONST.NICK_NAME_KEY)
+    expect(readKeys).not.toContain(CONST.SECRET_KEY)
   })
 
   it('sends the real-shape App Attest keyId verbatim — padded base64, never re-encoded', async () => {
