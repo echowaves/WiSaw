@@ -30,11 +30,19 @@ if (!API_URI || !API_KEY) {
 export const UUID_KEY = 'wisaw_device_uuid'
 export const NICK_NAME_KEY = 'wisaw_nick_name'
 
-// The per-device deviceIdString: a random string minted once on first app open and never
-// changed on that device. It is the only identifier bound to the native attestation proof;
-// the backend stores its SHA-256 hash as the unique key of DeviceAttestations. Survives
-// secret resets on purpose — it identifies the device, not the identity.
-export const DEVICE_ID_STRING_KEY = 'wisaw_device_id_string'
+// The per-device deviceUUID: a uuidv4 minted once on first app open and never changed on
+// that device. It is the only identifier bound to the native attestation proof; the
+// backend validates its UUID format and stores its SHA-256 hash as the unique key of
+// DeviceAttestations. Survives secret resets on purpose — it identifies the device, not
+// the identity. The distinct key name avoids colliding with UUID_KEY above, which holds
+// the identity uuid and is rewritten by the secret set/reset paths.
+export const DEVICE_UUID_KEY = 'wisaw_device_uuid_v4'
+
+// Pre-rename storage key (the old per-device deviceIdString, a 64-hex string). Only the
+// deviceUUID migration read below still looks at it; a carried-over value must pass the
+// UUID-format check, otherwise it is discarded. Can be dropped in a later cleanup once
+// every install has migrated.
+export const LEGACY_DEVICE_ID_STRING_KEY = 'wisaw_device_id_string'
 
 // Legacy key for the identity secret (decision 2026-12-10): nick+secret are human-held and
 // are no longer persisted. resetSecret still deletes this key so a pre-2026-12-10 device

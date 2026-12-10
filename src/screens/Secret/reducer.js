@@ -10,16 +10,16 @@ import * as SecureStore from 'expo-secure-store'
 
 import * as CONST from '../../consts'
 
-import { getStoredDeviceIdString } from '../../utils/deviceAttestation'
+import { getStoredDeviceUUID } from '../../utils/deviceAttestation'
 
 // Per-device backend revocation (WiSaw.cdk): when this device abandons its identity
 // (register under a different uuid, or reset), it deletes only ITS OWN attestation row —
-// keyed on (uuid, platform, deviceIdString) — so a stranger holding the public uuid can
+// keyed on (uuid, platform, deviceUUID) — so a stranger holding the public uuid can
 // never revoke another device. Best-effort — a failed call logs and the local reset
 // proceeds; the backend row for an abandoned identity is inert once the device moved on.
 const REVOKE_DEVICE_ATTESTATION = gql`
-  mutation revokeDeviceAttestation($uuid: String!, $platform: String!, $deviceIdString: String!) {
-    revokeDeviceAttestation(uuid: $uuid, platform: $platform, deviceIdString: $deviceIdString)
+  mutation revokeDeviceAttestation($uuid: String!, $platform: String!, $deviceUUID: String!) {
+    revokeDeviceAttestation(uuid: $uuid, platform: $platform, deviceUUID: $deviceUUID)
   }
 `
 
@@ -41,14 +41,14 @@ async function clearAttestationRecord () {
 // generous timeout; a timeout is a caught failure and the local reset proceeds.
 const REVOKE_TIMEOUT_MS = 10_000
 
-// Per-device: deletes only the row of the device presenting its own deviceIdString. If the
-// deviceIdString was never persisted there is no row keyed on it — skipping the call keeps
+// Per-device: deletes only the row of the device presenting its own deviceUUID. If the
+// deviceUUID was never persisted there is no row keyed on it — skipping the call keeps
 // the mutation's required-argument contract honest.
 export async function revokeAttestation (uuid) {
   if (typeof uuid !== 'string' || uuid === '') return
   const platform = currentPlatform()
-  const deviceIdString = await getStoredDeviceIdString()
-  if (!platform || !deviceIdString) return
+  const deviceUUID = await getStoredDeviceUUID()
+  if (!platform || !deviceUUID) return
   try {
     // The timer is cleared when the mutation settles, so a fast (normal) revoke
     // leaves no pending handle behind.
@@ -57,7 +57,7 @@ export async function revokeAttestation (uuid) {
       await Promise.race([
         CONST.gqlClient.mutate({
           mutation: REVOKE_DEVICE_ATTESTATION,
-          variables: { uuid, platform, deviceIdString }
+          variables: { uuid, platform, deviceUUID }
         }),
         new Promise((_resolve, reject) => {
           timer = setTimeout(() => reject(new Error('revoke timeout')), REVOKE_TIMEOUT_MS)
@@ -186,7 +186,7 @@ export async function updateSecret ({ nickName, oldSecret, secret, uuid, topOffs
     await Promise.all([storeUUID(updatedSecret.uuid), storeNickName(updatedSecret.nickName)])
     // The rotated secret is NOT persisted (decision 2026-12-10): nick+secret remain
     // human-held. A rotation does NOT touch attestations: the attestation is keyed
-    // on the per-device deviceIdString, not on nick+secret, and the same-uuid skip
+    // on the per-device deviceUUID, not on nick+secret, and the same-uuid skip
     // check stays valid — no record clear here (that was the old model).
 
     showSuccessToast('Secret updated.', { topOffset })
@@ -226,7 +226,7 @@ export async function resetSecret ({ topOffset }) {
       // The record is bound to the old uuid; correctness comes from attestOnce's
       // uuid-bound skip check (a fresh uuid never matches the stored record),
       // and this delete keeps SecureStore clean for the new identity.
-      // The deviceIdString and App Attest key id survive on purpose: both identify
+      // The deviceUUID and App Attest key id survive on purpose: both identify
       // the DEVICE, not the identity — the re-attestation reuses them under the
       // fresh uuid (the server row's uuid attribute is updated in place).
       SecureStore.deleteItemAsync(CONST.ATTESTATION_RECORD_KEY)

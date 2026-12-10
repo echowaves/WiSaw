@@ -1,11 +1,11 @@
 /* eslint-env jest */
 
 // resetSecret's attestation handling (attestation-reset-on-secret-change plan, revised by
-// the deviceIdString model): the abandoned identity's attestation is per-device-revoked on
-// the backend (old uuid + platform + this device's deviceIdString) before the local keys
+// the deviceUUID model): the abandoned identity's attestation is per-device-revoked on
+// the backend (old uuid + platform + this device's deviceUUID) before the local keys
 // go, and the local record plus any leftover stored credentials are deleted. Correctness of
 // re-attestation comes from attestOnce's uuid-bound skip check (a fresh uuid never matches
-// the stored record); the local delete keeps SecureStore clean. The deviceIdString and the
+// the stored record); the local delete keeps SecureStore clean. The deviceUUID and the
 // App Attest key id deliberately survive: both identify the DEVICE, not the identity.
 
 global.__DEV__ = false
@@ -25,9 +25,9 @@ jest.mock('../../../utils/showToast', () => ({
 jest.mock('@apollo/client', () => ({ gql: (strings) => strings }))
 // The uuid package is ESM; jest here loads CommonJS. getUUID only needs a fresh id.
 jest.mock('uuid', () => ({ v4: jest.fn(() => '9a8b7c6d-5e4f-4a3b-8c7d-6e5f4a3b2c1d') }))
-// The reducer reads the device's own deviceIdString for the per-device revoke; pin it.
+// The reducer reads the device's own deviceUUID for the per-device revoke; pin it.
 jest.mock('../../../utils/deviceAttestation', () => ({
-  getStoredDeviceIdString: jest.fn(async () => 'device-id-string')
+  getStoredDeviceUUID: jest.fn(async () => 'device-uuid')
 }))
 // One shared, ordered log: revoke vs local-delete precedence is asserted from it.
 const events = []
@@ -35,7 +35,7 @@ jest.mock('../../../consts', () => ({
   UUID_KEY: 'uuid',
   NICK_NAME_KEY: 'nick',
   SECRET_KEY: 'secret',
-  DEVICE_ID_STRING_KEY: 'device-id-string-key',
+  DEVICE_UUID_KEY: 'device-uuid-key',
   ATTESTATION_RECORD_KEY: 'attestation-record',
   ATTESTATION_KEY_ID_KEY: 'attestation-key-id',
   gqlClient: {
@@ -76,10 +76,10 @@ describe('resetSecret — attestation handling', () => {
     await resetSecret({ topOffset: 0 })
 
     // The backend revoke happened — per-device: old uuid + platform + this device's
-    // deviceIdString — BEFORE the local deletes; asserted from the shared ordered log.
+    // deviceUUID — BEFORE the local deletes; asserted from the shared ordered log.
     const revokeCall = CONST.gqlClient.mutate.mock.calls[0]
     expect(revokeCall[0].variables).toEqual({
-      uuid: OLD_UUID, platform: 'ios', deviceIdString: 'device-id-string'
+      uuid: OLD_UUID, platform: 'ios', deviceUUID: 'device-uuid'
     })
     expect(events[0]).toBe('revoke')
     expect(events.indexOf('revoke'))
@@ -94,8 +94,8 @@ describe('resetSecret — attestation handling', () => {
     expect(deleted).toContain(CONST.SECRET_KEY)
     expect(deleted).toContain(CONST.ATTESTATION_RECORD_KEY)
     // The device-bound keys outlive the identity and are reused by re-attestation:
-    // the deviceIdString is the server row's unique key, the enclave key its anchor.
-    expect(deleted).not.toContain(CONST.DEVICE_ID_STRING_KEY)
+    // the deviceUUID is the server row's unique key, the enclave key its anchor.
+    expect(deleted).not.toContain(CONST.DEVICE_UUID_KEY)
     expect(deleted).not.toContain(CONST.ATTESTATION_KEY_ID_KEY)
   })
 

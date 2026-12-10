@@ -1,11 +1,11 @@
 /* eslint-env jest */
 
 // The secret set paths and device attestation (attestation-reset-on-secret-change plan,
-// revised by the deviceIdString model and by decision 2026-12-10 — nick+secret are
+// revised by the deviceUUID model and by decision 2026-12-10 — nick+secret are
 // human-held and never persisted): registerSecret persists the identity only, clears the
 // local record so the next launch re-attests under the new uuid, and per-device-revokes
 // the abandoned old uuid. updateSecret persists the rotated identity but does NOT touch
-// the attestation — it is keyed on the per-device deviceIdString, not on nick+secret.
+// the attestation — it is keyed on the per-device deviceUUID, not on nick+secret.
 
 global.__DEV__ = false
 
@@ -23,9 +23,9 @@ jest.mock('../../../utils/showToast', () => ({
 }))
 jest.mock('@apollo/client', () => ({ gql: (strings) => strings }))
 jest.mock('uuid', () => ({ v4: jest.fn(() => '9a8b7c6d-5e4f-4a3b-8c7d-6e5f4a3b2c1d') }))
-// The reducer reads the device's own deviceIdString for the per-device revoke; pin it.
+// The reducer reads the device's own deviceUUID for the per-device revoke; pin it.
 jest.mock('../../../utils/deviceAttestation', () => ({
-  getStoredDeviceIdString: jest.fn(async () => 'device-id-string')
+  getStoredDeviceUUID: jest.fn(async () => 'device-uuid')
 }))
 jest.mock('../../../consts', () => ({
   UUID_KEY: 'uuid',
@@ -70,8 +70,8 @@ describe('secret set paths — attestation reset', () => {
   })
 
   it('updateSecret persists the rotated identity but does NOT persist the secret nor touch the attestation record', async () => {
-    // Under the deviceIdString model a rotation is not an identity change: the
-    // attestation row is keyed on the per-device deviceIdString, and the same-uuid
+    // Under the deviceUUID model a rotation is not an identity change: the
+    // attestation row is keyed on the per-device deviceUUID, and the same-uuid
     // skip check stays valid — clearing here would force needless re-attestation.
     CONST.gqlClient.mutate.mockResolvedValueOnce({
       data: { updateSecret: { uuid: UUID, nickName: 'ada' } }
@@ -105,9 +105,9 @@ describe('secret set paths — attestation reset', () => {
     const revoked = CONST.gqlClient.mutate.mock.calls
       .map(([opts]) => opts.variables)
       .filter(isRevoke)
-    // Per-device: the abandoned old uuid plus this device's platform and deviceIdString —
+    // Per-device: the abandoned old uuid plus this device's platform and deviceUUID —
     // the backend deletes only THIS device's row under that identity.
-    expect(revoked).toEqual([{ uuid: OLD_UUID, platform: 'ios', deviceIdString: 'device-id-string' }])
+    expect(revoked).toEqual([{ uuid: OLD_UUID, platform: 'ios', deviceUUID: 'device-uuid' }])
   })
 
   it('registerSecret skips the revoke for a same-uuid echo', async () => {

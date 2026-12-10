@@ -2,6 +2,7 @@ import { Platform } from 'react-native'
 import * as SecureStore from 'expo-secure-store'
 import * as Crypto from 'expo-crypto'
 import * as AppIntegrity from '@expo/app-integrity'
+import { v4 as uuidv4 } from 'uuid'
 import { gql } from '@apollo/client'
 
 import * as CONST from '../consts'
@@ -14,18 +15,18 @@ import * as CONST from '../consts'
 // the proof, and any failure simply retries on next launch. Nothing else in the app
 // requires attestation yet; binding existing mutations to it is a later epic.
 
-// deviceIdString is the per-device identifier bound to the native proof (const comment has
+// deviceUUID is the per-device identifier bound to the native proof (const comment has
 // the full contract). nickName/secret are sent only when THIS device joins an identity
 // another device registered; a fresh anonymous device sends neither.
 const GET_ATTESTATION_CHALLENGE = gql`
-  mutation GetAttestationChallenge($uuid: String!, $platform: String!, $deviceIdString: String!, $nickName: String, $secret: String) {
-    getAttestationChallenge(uuid: $uuid, platform: $platform, deviceIdString: $deviceIdString, nickName: $nickName, secret: $secret)
+  mutation GetAttestationChallenge($uuid: String!, $platform: String!, $deviceUUID: String!, $nickName: String, $secret: String) {
+    getAttestationChallenge(uuid: $uuid, platform: $platform, deviceUUID: $deviceUUID, nickName: $nickName, secret: $secret)
   }
 `
 
 const RECORD_DEVICE_ATTESTATION = gql`
-  mutation RecordDeviceAttestation($uuid: String!, $platform: String!, $nonce: String!, $attestation: String!, $keyId: String, $deviceIdString: String!, $nickName: String, $secret: String) {
-    recordDeviceAttestation(uuid: $uuid, platform: $platform, nonce: $nonce, attestation: $attestation, keyId: $keyId, deviceIdString: $deviceIdString, nickName: $nickName, secret: $secret)
+  mutation RecordDeviceAttestation($uuid: String!, $platform: String!, $nonce: String!, $attestation: String!, $keyId: String, $deviceUUID: String!, $nickName: String, $secret: String) {
+    recordDeviceAttestation(uuid: $uuid, platform: $platform, nonce: $nonce, attestation: $attestation, keyId: $keyId, deviceUUID: $deviceUUID, nickName: $nickName, secret: $secret)
   }
 `
 
@@ -95,45 +96,92 @@ async function ensureKeyId () {
   return (await readStoredKeyId()) ?? (await mintKeyId())
 }
 
-// The per-device deviceIdString: minted once on first app open, never rotated. It is the
-// only identifier bound to the native proof — the backend keys DeviceAttestations on its
-// hash, so a stranger who knows the public uuid can neither overwrite nor join this device.
-// Read-only: the revoke paths need the device's own deviceIdString without minting one —
-// if it was never persisted there is no row keyed on it to delete anyway.
-export async function getStoredDeviceIdString () {
+// The per-device deviceUUID: minted once on first app open, never rotated. It is the
+// only identifier bound to the native proof — the backend validates the UUID format,
+// keys DeviceAttestations on its hash, and a stranger who knows the public uuid can
+// neither overwrite nor join this device. Read-only: the revoke paths need the
+// device's own deviceUUID without minting one — if it was never persisted there is no
+// row keyed on it to delete anyway.
+export async function getStoredDeviceUUID () {
   try {
-    const stored = await SecureStore.getItemAsync(CONST.DEVICE_ID_STRING_KEY)
+    const stored = await SecureStore.getItemAsync(CONST.DEVICE_UUID_KEY)
     if (typeof stored === 'string' && stored !== '') return stored
     return null
   } catch (error) {
-    console.log('Device id string unreadable, regenerating:', error?.message ?? error)
+    console.log('Device uuid unreadable, regenerating:', error?.message ?? error)
     return null
   }
 }
 
-async function mintDeviceIdString () {
-  // 32 random bytes as hex — the server validates shape only and stores the SHA-256 hash.
-  const bytes = await Crypto.getRandomBytesAsync(32)
-  const deviceIdString = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
+// uuidv4 shape — the same check the server's assertValidUuid(value, 'deviceUUID')
+// applies, so a value carried over from the legacy key is one the server accepts.
+const DEVICE_UUID_V4_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+
+// One-shot migration from the pre-rename key (RN-1/RN-2): a UUID-format value under
+// the old key carries over as-is; anything else (the old 64-hex deviceIdString
+// model — nothing has shipped) is discarded. Only the mint path calls this, so the
+// migrate-once read/write/delete happens at most once per install.
+async function migrateLegacyDeviceIdString () {
+  let legacy = null
   try {
-    await SecureStore.setItemAsync(CONST.DEVICE_ID_STRING_KEY, deviceIdString)
+    legacy = await SecureStore.getItemAsync(CONST.LEGACY_DEVICE_ID_STRING_KEY)
+  } catch (error) {
+    // A read failure just means minting fresh (unchanged failure behavior).
+    console.log('Legacy device id string unreadable, minting fresh:', error?.message ?? error)
+    return null
+  }
+  if (typeof legacy !== 'string' || !DEVICE_UUID_V4_RE.test(legacy)) {
+    if (typeof legacy === 'string' && legacy !== '') {
+      // Pre-rename 64-hex value: discard it and remove the old key so the
+      // migration cannot repeat (RN-2). Best-effort — a failed delete leaves a
+      // harmless value that the next fresh install would discard the same way.
+      console.log('Legacy device id string is not a UUID; discarding and minting fresh')
+      try {
+        await SecureStore.deleteItemAsync(CONST.LEGACY_DEVICE_ID_STRING_KEY)
+      } catch (error) {
+        console.log('Legacy device id string delete failed:', error?.message ?? error)
+      }
+    }
+    return null
+  }
+  try {
+    await SecureStore.setItemAsync(CONST.DEVICE_UUID_KEY, legacy)
+    await SecureStore.deleteItemAsync(CONST.LEGACY_DEVICE_ID_STRING_KEY)
+  } catch (error) {
+    // The carry-over failed: treat as absent and mint fresh.
+    console.log('Legacy device id string carry-over failed, minting fresh:', error?.message ?? error)
+    return null
+  }
+  return legacy
+}
+
+async function mintDeviceUUID () {
+  // uuidv4 — the same mechanism the identity uuid uses (reducer.js getUUID).
+  // A valid legacy value is carried over first (RN-1); a malformed one is
+  // discarded (RN-2, the old key is deleted either way once handled).
+  const carried = await migrateLegacyDeviceIdString()
+  if (typeof carried === 'string') return carried
+
+  const deviceUUID = uuidv4()
+  try {
+    await SecureStore.setItemAsync(CONST.DEVICE_UUID_KEY, deviceUUID)
   } catch (error) {
     // The persist failed: attesting anyway still works for this launch (the server keys
     // on the hash of what we present), while logging distinctly so a persist problem is
     // not hidden as a normal attestation failure.
-    console.log('Device id string not persisted; attesting with unpersisted value:', error?.message ?? error)
+    console.log('Device uuid not persisted; attesting with unpersisted value:', error?.message ?? error)
   }
-  return deviceIdString
+  return deviceUUID
 }
 
-async function ensureDeviceIdString () {
-  return (await getStoredDeviceIdString()) ?? (await mintDeviceIdString())
+async function ensureDeviceUUID () {
+  return (await getStoredDeviceUUID()) ?? (await mintDeviceUUID())
 }
 
-async function fetchChallenge (uuid, platform, deviceIdString) {
+async function fetchChallenge (uuid, platform, deviceUUID) {
   const result = await CONST.gqlClient.mutate({
     mutation: GET_ATTESTATION_CHALLENGE,
-    variables: { uuid, platform, deviceIdString, nickName: null, secret: null }
+    variables: { uuid, platform, deviceUUID, nickName: null, secret: null }
   })
   const nonce = result?.data?.getAttestationChallenge
   if (!nonce || typeof nonce !== 'string') throw new Error('Challenge response missing nonce')
@@ -207,10 +255,10 @@ async function attestAndroid (nonce) {
   return { attestation: stringToBase64Url(token), keyId: null }
 }
 
-async function recordOnServer (uuid, platform, nonce, proof, deviceIdString) {
+async function recordOnServer (uuid, platform, nonce, proof, deviceUUID) {
   const result = await CONST.gqlClient.mutate({
     mutation: RECORD_DEVICE_ATTESTATION,
-    variables: { uuid, platform, nonce, attestation: proof.attestation, keyId: proof.keyId, deviceIdString, nickName: null, secret: null }
+    variables: { uuid, platform, nonce, attestation: proof.attestation, keyId: proof.keyId, deviceUUID, nickName: null, secret: null }
   })
   // The schema returns Boolean!: a false (server-side soft reject) must NOT be
   // recorded locally — otherwise the client skips forever while the backend
@@ -220,15 +268,15 @@ async function recordOnServer (uuid, platform, nonce, proof, deviceIdString) {
   }
 }
 
-// The record carries the uuid and deviceIdString it was attested for: the skip check
+// The record carries the uuid and deviceUUID it was attested for: the skip check
 // compares them, so the "one record per identity" invariant is self-enforcing instead of
 // relying on every future uuid-change path remembering to clear this key.
-async function saveRecord (uuid, platform, proof, deviceIdString) {
+async function saveRecord (uuid, platform, proof, deviceUUID) {
   const record = JSON.stringify({
     uuid,
     platform,
     keyId: proof.keyId,
-    deviceIdString,
+    deviceUUID,
     attestedAt: new Date().toISOString()
   })
   await SecureStore.setItemAsync(CONST.ATTESTATION_RECORD_KEY, record)
@@ -273,14 +321,14 @@ async function attestOnce (uuid) {
     await AppIntegrity.prepareIntegrityTokenProviderAsync(String(cloudProjectNumber))
   }
 
-  const deviceIdString = await ensureDeviceIdString()
+  const deviceUUID = await ensureDeviceUUID()
   // nickName/secret are never persisted (decision 2026-12-10): a device that still
   // holds its attestation row re-attests without credentials. Joining/rebuilding an
   // identity on a fresh or trimmed device is the user-typed nick+secret's only role.
-  const nonce = await fetchChallenge(uuid, platform, deviceIdString)
+  const nonce = await fetchChallenge(uuid, platform, deviceUUID)
   const proof = platform === 'ios' ? await attestIOS(nonce) : await attestAndroid(nonce)
-  await recordOnServer(uuid, platform, nonce, proof, deviceIdString)
-  await saveRecord(uuid, platform, proof, deviceIdString)
+  await recordOnServer(uuid, platform, nonce, proof, deviceUUID)
+  await saveRecord(uuid, platform, proof, deviceUUID)
   console.log('Device attestation recorded for platform', platform)
 }
 

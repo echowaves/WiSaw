@@ -41,10 +41,24 @@ jest.mock('@expo/app-integrity', () => ({
   requestIntegrityCheckAsync: jest.fn()
 }))
 jest.mock('@apollo/client', () => ({ gql: (strings) => strings }))
+jest.mock('uuid', () => {
+  const nodeCrypto = require('crypto')
+  // uuidv4 shape (version 4, RFC-4122 variant); the sequence is deterministic so
+  // tests can pin "the second mint is a different value" without guessing bytes.
+  let calls = 0
+  return {
+    v4: jest.fn(() => {
+      calls += 1
+      const h = nodeCrypto.createHash('sha256').update(`device-uuid-v4-${calls}`).digest('hex')
+      return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-${(8 + (parseInt(h[16], 16) % 4)).toString(16)}${h.slice(17, 20)}-${h.slice(20, 32)}`
+    })
+  }
+})
 jest.mock('../../consts', () => ({
   ATTESTATION_RECORD_KEY: 'ATTESTATION_RECORD',
   ATTESTATION_KEY_ID_KEY: 'ATTESTATION_KEY_ID',
-  DEVICE_ID_STRING_KEY: 'DEVICE_ID_STRING',
+  DEVICE_UUID_KEY: 'DEVICE_UUID',
+  LEGACY_DEVICE_ID_STRING_KEY: 'LEGACY_DEVICE_ID_STRING',
   NICK_NAME_KEY: 'NICK_NAME',
   SECRET_KEY: 'SECRET',
   get PLAY_CLOUD_PROJECT_NUMBER () {
@@ -62,6 +76,10 @@ const { attestAtLaunch, triggerLaunchAttestation } = require('../deviceAttestati
 
 const UUID = '8f2a1111-2222-4333-8444-555566667777'
 const NONCE = 'b1e0c9d4a5f64b7c8d9e0f1a2b3c4d5e6f7a8b9c0d'
+// The server validates deviceUUID as a real UUID (assertValidUuid) — the client
+// mints it with uuidv4. Fixtures below match that shape.
+const UUID_V4_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+const LEGACY_64_HEX = 'ab'.repeat(32)
 
 let challengeCalls = []
 
@@ -92,10 +110,10 @@ describe('attestAtLaunch — iOS', () => {
 
     const [challengeVars, recordVars] = challengeCalls
     expect(challengeVars).toMatchObject({ uuid: UUID, platform: 'ios' })
-    // deviceIdString is sent on BOTH mutations — it is the only identifier bound
+    // deviceUUID is sent on BOTH mutations — it is the only identifier bound
     // to the native proof (the server keys its rows on the hash of this value).
-    expect(challengeVars.deviceIdString).toMatch(/^[0-9a-f]{64}$/)
-    expect(recordVars.deviceIdString).toBe(challengeVars.deviceIdString)
+    expect(challengeVars.deviceUUID).toMatch(UUID_V4_RE)
+    expect(recordVars.deviceUUID).toBe(challengeVars.deviceUUID)
     expect(recordVars).toMatchObject({
       uuid: UUID,
       platform: 'ios',
@@ -110,13 +128,13 @@ describe('attestAtLaunch — iOS', () => {
     )
   })
 
-  it('mints the deviceIdString once on first launch and reuses it forever (CLIENT-1)', async () => {
-    // First launch: nothing stored — a fresh 64-hex value is minted and persisted.
+  it('mints the deviceUUID once on first launch and reuses it forever (CLIENT-1)', async () => {
+    // First launch: nothing stored — a fresh uuidv4 is minted and persisted.
     await attestAtLaunch(UUID)
     const [firstChallenge] = challengeCalls
-    expect(firstChallenge.deviceIdString).toMatch(/^[0-9a-f]{64}$/)
+    expect(firstChallenge.deviceUUID).toMatch(UUID_V4_RE)
     expect(SecureStore.setItemAsync).toHaveBeenCalledWith(
-      CONST.DEVICE_ID_STRING_KEY, firstChallenge.deviceIdString
+      CONST.DEVICE_UUID_KEY, firstChallenge.deviceUUID
     )
 
     // Second "launch" (record cleared): the stored value is reused verbatim —
@@ -124,12 +142,60 @@ describe('attestAtLaunch — iOS', () => {
     jest.clearAllMocks()
     challengeCalls = []
     SecureStore.getItemAsync.mockImplementation(async (key) => {
-      if (key === CONST.DEVICE_ID_STRING_KEY) return firstChallenge.deviceIdString
+      if (key === CONST.DEVICE_UUID_KEY) return firstChallenge.deviceUUID
       if (key === CONST.ATTESTATION_KEY_ID_KEY) return 'stored-key-id'
       return null
     })
     await attestAtLaunch(UUID)
-    expect(challengeCalls[0].deviceIdString).toBe(firstChallenge.deviceIdString)
+    expect(challengeCalls[0].deviceUUID).toBe(firstChallenge.deviceUUID)
+  })
+
+  it('carries a UUID-format value over from the legacy key and deletes the old key (RN-1)', async () => {
+    // A device upgraded from the pre-rename build: the old key holds a valid
+    // UUID-format value. Mint-once must carry it over untouched, write it under
+    // the new key, and delete the old key — exactly one new-key entry remains.
+    const CARRIED = '1f2e3d4c-5b6a-4978-8a91-2b3c4d5e6f70'
+    SecureStore.getItemAsync.mockImplementation(async (key) => {
+      if (key === CONST.LEGACY_DEVICE_ID_STRING_KEY) return CARRIED
+      if (key === CONST.ATTESTATION_KEY_ID_KEY) return 'stored-key-id'
+      return null
+    })
+
+    await attestAtLaunch(UUID)
+
+    const [firstChallenge] = challengeCalls
+    expect(firstChallenge.deviceUUID).toBe(CARRIED)
+    expect(SecureStore.setItemAsync).toHaveBeenCalledWith(CONST.DEVICE_UUID_KEY, CARRIED)
+    expect(SecureStore.deleteItemAsync).toHaveBeenCalledWith(CONST.LEGACY_DEVICE_ID_STRING_KEY)
+    // The old key is gone and never consulted again: migrate-once means the
+    // legacy read happens exactly once and the old value never rides the wire.
+    const legacyReads = SecureStore.getItemAsync.mock.calls.filter(([key]) => key === CONST.LEGACY_DEVICE_ID_STRING_KEY)
+    expect(legacyReads).toHaveLength(1)
+    expect(challengeCalls.every((vars) => vars.deviceUUID === CARRIED)).toBe(true)
+  })
+
+  it('discards a pre-rename 64-hex legacy value and mints a fresh uuidv4 (RN-2)', async () => {
+    // The pre-rename deviceIdString (64 hex chars) fails the client-side
+    // UUID-format check: it is discarded and a fresh uuidv4 is minted under
+    // the new key; the old key is deleted so the migration cannot repeat.
+    SecureStore.getItemAsync.mockImplementation(async (key) => {
+      if (key === CONST.LEGACY_DEVICE_ID_STRING_KEY) return LEGACY_64_HEX
+      if (key === CONST.ATTESTATION_KEY_ID_KEY) return 'stored-key-id'
+      return null
+    })
+
+    await attestAtLaunch(UUID)
+
+    // Assert against the mint the flow actually performed (calling uuidv4 again
+    // would advance the deterministic mock sequence, not repeat it).
+    const uuidv4 = require('uuid').v4
+    const fresh = uuidv4.mock.results[uuidv4.mock.results.length - 1].value
+    const [firstChallenge] = challengeCalls
+    expect(firstChallenge.deviceUUID).toBe(fresh)
+    expect(firstChallenge.deviceUUID).toMatch(UUID_V4_RE)
+    expect(firstChallenge.deviceUUID).not.toBe(LEGACY_64_HEX)
+    expect(SecureStore.setItemAsync).toHaveBeenCalledWith(CONST.DEVICE_UUID_KEY, fresh)
+    expect(SecureStore.deleteItemAsync).toHaveBeenCalledWith(CONST.LEGACY_DEVICE_ID_STRING_KEY)
   })
 
   it('never attaches nickName+secret at launch, even if stored values exist (CLIENT-3 revised 2026-12-10)', async () => {
