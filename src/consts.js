@@ -47,6 +47,9 @@ export const LEGACY_DEVICE_ID_STRING_KEY = 'wisaw_device_id_string'
 // Legacy key for the identity secret (decision 2026-12-10): nick+secret are human-held and
 // are no longer persisted. resetSecret still deletes this key so a pre-2026-12-10 device
 // that has the old persisted secret erases it when the identity is abandoned.
+// The literal is the SecureStore key NAME, not a credential — no secret value is
+// hardcoded anywhere (Codacy hard-coded-password false positive).
+// codacy-bad-smell
 export const SECRET_KEY = 'wisaw_secret'
 
 // Launch device attestation (Apple App Attest / Google Play Integrity). The record key

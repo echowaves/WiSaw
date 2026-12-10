@@ -128,50 +128,57 @@ const DEVICE_UUID_V4_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{
 // the old key carries over as-is; anything else (the old 64-hex deviceIdString
 // model — nothing has shipped) is discarded. Only the mint path calls this, so the
 // migrate-once read/write/delete happens at most once per install.
-async function migrateLegacyDeviceIdString () {
-  let legacy = null
+async function readLegacyDeviceIdString () {
   try {
-    legacy = await SecureStore.getItemAsync(CONST.LEGACY_DEVICE_ID_STRING_KEY)
+    return await SecureStore.getItemAsync(CONST.LEGACY_DEVICE_ID_STRING_KEY)
   } catch (error) {
     // A read failure just means minting fresh (unchanged failure behavior).
     console.log('Legacy device id string unreadable, minting fresh:', error?.message ?? error)
     return null
   }
-  if (typeof legacy !== 'string' || !DEVICE_UUID_V4_RE.test(legacy)) {
-    if (typeof legacy === 'string' && legacy !== '') {
-      // Pre-rename 64-hex value: discard it and remove the old key so the
-      // migration cannot repeat (RN-2). Best-effort — a failed delete leaves a
-      // harmless value that the next fresh install would discard the same way.
-      console.log('Legacy device id string is not a UUID; discarding and minting fresh')
-      try {
-        await SecureStore.deleteItemAsync(CONST.LEGACY_DEVICE_ID_STRING_KEY)
-      } catch (error) {
-        console.log('Legacy device id string delete failed:', error?.message ?? error)
-      }
-    }
-    return null
-  }
-  try {
-    await SecureStore.setItemAsync(CONST.DEVICE_UUID_KEY, legacy)
-  } catch (error) {
-    // The write failed: return the legacy value anyway — attesting with the
-    // unpersisted carry this launch mirrors mintDeviceUUID's persist-failure
-    // path — and leave the old key in place so the next launch retries the
-    // carry-over instead of destroying it with a fresh mint.
-    console.log('Legacy device id string carry-over write failed; attesting with unpersisted value:', error?.message ?? error)
-    return legacy
-  }
-  // The write succeeded — the carry-over stands. Delete the old key
-  // best-effort in its own try/catch: a failed delete leaves a harmless legacy
-  // value the next launch sees but the new key wins, so the carry-over stands
-  // and the stale key can be cleaned then. A delete failure must never undo
-  // the successful write above.
+}
+
+// Best-effort removal of the pre-rename key. A failed delete leaves a harmless
+// value: either the next launch discards it the same way (RN-2), or the new key
+// wins over it and the stale key can be cleaned then. `notice` is logged before
+// attempting the delete; a delete failure never propagates.
+async function removeLegacyDeviceIdKey (notice) {
+  if (notice) console.log(notice)
   try {
     await SecureStore.deleteItemAsync(CONST.LEGACY_DEVICE_ID_STRING_KEY)
   } catch (error) {
     console.log('Legacy device id string delete failed:', error?.message ?? error)
   }
+}
+
+// The carry-over write, split out to keep the migrate function's complexity
+// down: on write failure the legacy value is returned anyway — attesting with
+// the unpersisted carry this launch mirrors mintDeviceUUID's persist-failure
+// path — and the old key stays in place so the next launch retries the
+// carry-over instead of destroying it with a fresh mint.
+async function carryOverLegacyDeviceUUID (legacy) {
+  try {
+    await SecureStore.setItemAsync(CONST.DEVICE_UUID_KEY, legacy)
+  } catch (error) {
+    console.log('Legacy device id string carry-over write failed; attesting with unpersisted value:', error?.message ?? error)
+    return legacy
+  }
+  // The write succeeded — the carry-over stands; delete the old key best-effort.
+  await removeLegacyDeviceIdKey()
   return legacy
+}
+
+async function migrateLegacyDeviceIdString () {
+  const legacy = await readLegacyDeviceIdString()
+  if (typeof legacy === 'string' && DEVICE_UUID_V4_RE.test(legacy)) {
+    return carryOverLegacyDeviceUUID(legacy)
+  }
+  // Pre-rename 64-hex value (or anything non-UUID): discard it and remove the
+  // old key so the migration cannot repeat (RN-2).
+  if (typeof legacy === 'string' && legacy !== '') {
+    await removeLegacyDeviceIdKey('Legacy device id string is not a UUID; discarding and minting fresh')
+  }
+  return null
 }
 
 async function mintDeviceUUID () {
@@ -319,6 +326,35 @@ export function triggerLaunchAttestation (uuid) {
   if (typeof uuid === 'string' && uuid !== '') void attestAtLaunch(uuid)
 }
 
+// A valid attestation for THIS identity is already recorded — skip until the
+// next reinstall/reset or identity change.
+async function hasCurrentRecord (uuid, platform) {
+  const stored = await getStoredRecord()
+  return Boolean(stored && stored.platform === platform && stored.uuid === uuid)
+}
+
+// True when the platform blocks attestation before any server contact: iOS
+// simulators and unsupported hardware bypass silently; Android needs the project
+// number configured (a build without it can never attest) and prepares the
+// integrity token provider in the same pre-flight.
+async function isPlatformAttestationBlocked (platform) {
+  if (platform === 'ios' && !AppIntegrity.isSupported) {
+    console.log('Attestation skipped: App Attest unavailable on this device')
+    return true
+  }
+  if (platform === 'android') {
+    // A device without Play Services fails in prepare too — bypassing silently
+    // leaves no challenge row behind.
+    const cloudProjectNumber = CONST.PLAY_CLOUD_PROJECT_NUMBER
+    if (!cloudProjectNumber) {
+      console.log('Attestation skipped: Play Integrity cloud project number not configured')
+      return true
+    }
+    await AppIntegrity.prepareIntegrityTokenProviderAsync(String(cloudProjectNumber))
+  }
+  return false
+}
+
 async function attestOnce (uuid) {
   const platform = currentPlatform()
   if (!platform) {
@@ -326,30 +362,8 @@ async function attestOnce (uuid) {
     return
   }
 
-  const stored = await getStoredRecord()
-  if (stored && stored.platform === platform && stored.uuid === uuid) {
-    // A valid attestation for THIS identity is already recorded — skip until the
-    // next reinstall/reset or identity change.
-    return
-  }
-
-  if (platform === 'ios' && !AppIntegrity.isSupported) {
-    // Simulators and unsupported hardware bypass silently.
-    console.log('Attestation skipped: App Attest unavailable on this device')
-    return
-  }
-
-  if (platform === 'android') {
-    // Pre-flight before any server contact: a build without the project number can
-    // never attest, and a device without Play Services fails here too — bypassing
-    // silently in both cases leaves no challenge row behind.
-    const cloudProjectNumber = CONST.PLAY_CLOUD_PROJECT_NUMBER
-    if (!cloudProjectNumber) {
-      console.log('Attestation skipped: Play Integrity cloud project number not configured')
-      return
-    }
-    await AppIntegrity.prepareIntegrityTokenProviderAsync(String(cloudProjectNumber))
-  }
+  if (await hasCurrentRecord(uuid, platform)) return
+  if (await isPlatformAttestationBlocked(platform)) return
 
   const deviceUUID = await ensureDeviceUUID()
   // nickName/secret are never persisted (decision 2026-12-10): a device that still
