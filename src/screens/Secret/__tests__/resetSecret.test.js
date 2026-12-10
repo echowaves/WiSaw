@@ -1,16 +1,17 @@
 /* eslint-env jest */
 
-// resetSecret's attestation handling (attestation-reset-on-secret-change plan):
-// the abandoned identity's attestation is revoked on the backend with the OLD
-// uuid before the local keys go, and the local record is deleted. Correctness
-// of re-attestation comes from attestOnce's uuid-bound skip check (a fresh uuid
-// never matches the stored record); the local delete keeps SecureStore clean.
-// The App Attest key id deliberately survives: the enclave key outlives the
-// identity.
+// resetSecret's attestation handling (attestation-reset-on-secret-change plan, revised by
+// the deviceIdString model): the abandoned identity's attestation is per-device-revoked on
+// the backend (old uuid + platform + this device's deviceIdString) before the local keys
+// go, and the local record plus stored credentials are deleted. Correctness of
+// re-attestation comes from attestOnce's uuid-bound skip check (a fresh uuid never matches
+// the stored record); the local delete keeps SecureStore clean. The deviceIdString and the
+// App Attest key id deliberately survive: both identify the DEVICE, not the identity.
 
 global.__DEV__ = false
 
 const deleted = []
+jest.mock('react-native', () => ({ Platform: { OS: 'ios' } }))
 jest.mock('expo-secure-store', () => ({
   deleteItemAsync: jest.fn(async (key) => { deleted.push(key) }),
   getItemAsync: jest.fn(async () => null),
@@ -24,11 +25,17 @@ jest.mock('../../../utils/showToast', () => ({
 jest.mock('@apollo/client', () => ({ gql: (strings) => strings }))
 // The uuid package is ESM; jest here loads CommonJS. getUUID only needs a fresh id.
 jest.mock('uuid', () => ({ v4: jest.fn(() => '9a8b7c6d-5e4f-4a3b-8c7d-6e5f4a3b2c1d') }))
+// The reducer reads the device's own deviceIdString for the per-device revoke; pin it.
+jest.mock('../../../utils/deviceAttestation', () => ({
+  getStoredDeviceIdString: jest.fn(async () => 'device-id-string')
+}))
 // One shared, ordered log: revoke vs local-delete precedence is asserted from it.
 const events = []
 jest.mock('../../../consts', () => ({
   UUID_KEY: 'uuid',
   NICK_NAME_KEY: 'nick',
+  SECRET_KEY: 'secret',
+  DEVICE_ID_STRING_KEY: 'device-id-string-key',
   ATTESTATION_RECORD_KEY: 'attestation-record',
   ATTESTATION_KEY_ID_KEY: 'attestation-key-id',
   gqlClient: {
@@ -65,13 +72,15 @@ describe('resetSecret — attestation handling', () => {
     SecureStore.getItemAsync.mockImplementation(uuidStoreMock)
   })
 
-  it('revokes the old identity on the backend, then deletes the uuid-bound record but keeps the enclave key id', async () => {
+  it('per-device-revokes the old identity, deletes the record and stored credentials, but keeps the device-bound keys', async () => {
     await resetSecret({ topOffset: 0 })
 
-    // The backend revoke happened, with the old uuid, BEFORE the local deletes —
-    // asserted from the shared ordered log, not just co-presence.
+    // The backend revoke happened — per-device: old uuid + platform + this device's
+    // deviceIdString — BEFORE the local deletes; asserted from the shared ordered log.
     const revokeCall = CONST.gqlClient.mutate.mock.calls[0]
-    expect(revokeCall[0].variables).toEqual({ uuid: OLD_UUID })
+    expect(revokeCall[0].variables).toEqual({
+      uuid: OLD_UUID, platform: 'ios', deviceIdString: 'device-id-string'
+    })
     expect(events[0]).toBe('revoke')
     expect(events.indexOf('revoke'))
       .toBeLessThan(events.indexOf(`delete:${CONST.UUID_KEY}`))
@@ -80,8 +89,12 @@ describe('resetSecret — attestation handling', () => {
 
     expect(deleted).toContain(CONST.UUID_KEY)
     expect(deleted).toContain(CONST.NICK_NAME_KEY)
+    // The stored credentials belong to the abandoned identity — gone with it.
+    expect(deleted).toContain(CONST.SECRET_KEY)
     expect(deleted).toContain(CONST.ATTESTATION_RECORD_KEY)
-    // The Secure Enclave key outlives the identity and is reused by re-attestation.
+    // The device-bound keys outlive the identity and are reused by re-attestation:
+    // the deviceIdString is the server row's unique key, the enclave key its anchor.
+    expect(deleted).not.toContain(CONST.DEVICE_ID_STRING_KEY)
     expect(deleted).not.toContain(CONST.ATTESTATION_KEY_ID_KEY)
   })
 

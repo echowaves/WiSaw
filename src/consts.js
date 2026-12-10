@@ -30,6 +30,17 @@ if (!API_URI || !API_KEY) {
 export const UUID_KEY = 'wisaw_device_uuid'
 export const NICK_NAME_KEY = 'wisaw_nick_name'
 
+// The per-device deviceIdString: a random string minted once on first app open and never
+// changed on that device. It is the only identifier bound to the native attestation proof;
+// the backend stores its SHA-256 hash as the unique key of DeviceAttestations. Survives
+// secret resets on purpose — it identifies the device, not the identity.
+export const DEVICE_ID_STRING_KEY = 'wisaw_device_id_string'
+
+// The registered identity's secret, persisted beside the uuid/nickName (decision 2026-12-09):
+// launch-time attestation attaches stored nickName+secret when joining an existing identity,
+// so a restored device self-heals on next launch without user action.
+export const SECRET_KEY = 'wisaw_secret'
+
 // Launch device attestation (Apple App Attest / Google Play Integrity). The record key
 // holds a plain { uuid, platform, keyId, attestedAt } marker in SecureStore — no secret
 // material. The uuid field is load-bearing: attestOnce's skip check compares it, so a

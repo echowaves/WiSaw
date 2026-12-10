@@ -108,3 +108,13 @@ Quick lens (context-free reviewer, both repo diffs), 7 findings:
 - `cd /Users/dmitry/hacks/wisaw/WiSaw.cdk && npx mocha --exit --require @babel/register tests/device-attestation.js --timeout 30000` -- expected: all pass.
 - `HOME="$TMPDIR" npx ts-standard src/screens/Secret/reducer.js src/utils/deviceAttestation.js app/_layout.tsx src/screens/Secret/__tests__/*.js` -- expected: no findings beyond baseline.
 - `npm run audit:theme` in WiSaw -- expected: exits 0 (no theme tokens touched, but cheap gate).
+## Follow-up decision record (2026-12-09, backend branch walkthrough)
+
+The deferred auth/proof item (finding 6 above) was resolved as a design decision during the `feat/device-bound-capture` walkthrough in WiSaw.cdk (Block 8; full model in `../WiSaw.cdk/_bmad-output/seo-indexing/walkthrough-device-attestation-verify/walkthrough-device-attestation-verify.md`). App-repo implications for the follow-up implementation task:
+
+- A **per-device `deviceIdString`** is generated once at first launch (random), stored in SecureStore beside the uuid, and **never rotated** — unlike the uuid, which changes on reset/re-register. It is sent with all three attestation mutations (`getAttestationChallenge`, `recordDeviceAttestation`, `revokeDeviceAttestation`); the server stores a hash only.
+- **Joining an existing uuid with a new deviceIdString requires that uuid's registered nick+secret** (the restore/carry-over path). A brand-new uuid attests anonymously; an existing-but-unregistered uuid cannot be joined. Anonymous identities are therefore device-bound — registration is what makes an identity portable.
+- The client's local skip check stays per-device (record carries uuid+platform); the server now keys rows on the deviceIdString, so same-platform devices coexist instead of superseding each other.
+- `updateSecret` (secret rotation) does **not** revoke attestations — only `registerSecret` with a different uuid and `resetSecret` do. No client change needed for that; it corrects prior documentation.
+
+PR #19 was reverted to pure additive attestation on 2026-12-09 (WiSaw.cdk `31b7033`/`3fde6b7`); the deviceIdString model is a follow-up implementation task across both repos, paired with this plan.

@@ -25,7 +25,8 @@ jest.mock('expo-crypto', () => {
       if (algorithm !== 'SHA256') throw new Error(`unexpected algorithm: ${algorithm}`)
       const digest = nodeCrypto.createHash('sha256').update(String(data), 'utf8')
       return options?.encoding === 'BASE64' ? digest.digest('base64') : digest.digest('hex')
-    })
+    }),
+    getRandomBytesAsync: jest.fn(async (n) => nodeCrypto.randomBytes(n))
   }
 })
 // Getters backed by globals: babel's namespace interop copies plain properties, so
@@ -43,6 +44,9 @@ jest.mock('@apollo/client', () => ({ gql: (strings) => strings }))
 jest.mock('../../consts', () => ({
   ATTESTATION_RECORD_KEY: 'ATTESTATION_RECORD',
   ATTESTATION_KEY_ID_KEY: 'ATTESTATION_KEY_ID',
+  DEVICE_ID_STRING_KEY: 'DEVICE_ID_STRING',
+  NICK_NAME_KEY: 'NICK_NAME',
+  SECRET_KEY: 'SECRET',
   get PLAY_CLOUD_PROJECT_NUMBER () {
     return global.__ATTEST_CPNO
   },
@@ -88,6 +92,10 @@ describe('attestAtLaunch — iOS', () => {
 
     const [challengeVars, recordVars] = challengeCalls
     expect(challengeVars).toMatchObject({ uuid: UUID, platform: 'ios' })
+    // deviceIdString is sent on BOTH mutations — it is the only identifier bound
+    // to the native proof (the server keys its rows on the hash of this value).
+    expect(challengeVars.deviceIdString).toMatch(/^[0-9a-f]{64}$/)
+    expect(recordVars.deviceIdString).toBe(challengeVars.deviceIdString)
     expect(recordVars).toMatchObject({
       uuid: UUID,
       platform: 'ios',
@@ -100,6 +108,56 @@ describe('attestAtLaunch — iOS', () => {
       CONST.ATTESTATION_RECORD_KEY,
       expect.stringContaining('"platform":"ios"')
     )
+  })
+
+  it('mints the deviceIdString once on first launch and reuses it forever (CLIENT-1)', async () => {
+    // First launch: nothing stored — a fresh 64-hex value is minted and persisted.
+    await attestAtLaunch(UUID)
+    const [firstChallenge] = challengeCalls
+    expect(firstChallenge.deviceIdString).toMatch(/^[0-9a-f]{64}$/)
+    expect(SecureStore.setItemAsync).toHaveBeenCalledWith(
+      CONST.DEVICE_ID_STRING_KEY, firstChallenge.deviceIdString
+    )
+
+    // Second "launch" (record cleared): the stored value is reused verbatim —
+    // never re-minted, so the server row stays stable across relaunches.
+    jest.clearAllMocks()
+    challengeCalls = []
+    SecureStore.getItemAsync.mockImplementation(async (key) => {
+      if (key === CONST.DEVICE_ID_STRING_KEY) return firstChallenge.deviceIdString
+      if (key === CONST.ATTESTATION_KEY_ID_KEY) return 'stored-key-id'
+      return null
+    })
+    await attestAtLaunch(UUID)
+    expect(challengeCalls[0].deviceIdString).toBe(firstChallenge.deviceIdString)
+  })
+
+  it('attaches stored nickName+secret when both are present, and neither when either is absent (CLIENT-3)', async () => {
+    // Both present: a restored device joins its identity through the joining gate.
+    SecureStore.getItemAsync.mockImplementation(async (key) => {
+      if (key === CONST.NICK_NAME_KEY) return 'ada'
+      if (key === CONST.SECRET_KEY) return 's3cret'
+      if (key === CONST.ATTESTATION_KEY_ID_KEY) return 'stored-key-id'
+      return null
+    })
+    await attestAtLaunch(UUID)
+    expect(challengeCalls[0]).toMatchObject({ nickName: 'ada', secret: 's3cret' })
+    expect(challengeCalls[1]).toMatchObject({ nickName: 'ada', secret: 's3cret' })
+
+    // Only the nickName stored (secret absent): a partial pair would only fail
+    // verification, so neither is sent.
+    jest.clearAllMocks()
+    challengeCalls = []
+    SecureStore.getItemAsync.mockImplementation(async (key) => {
+      if (key === CONST.NICK_NAME_KEY) return 'ada'
+      if (key === CONST.ATTESTATION_KEY_ID_KEY) return 'stored-key-id'
+      return null
+    })
+    await attestAtLaunch(UUID)
+    expect(challengeCalls[0].nickName).toBeUndefined()
+    expect(challengeCalls[0].secret).toBeUndefined()
+    expect(challengeCalls[1].nickName).toBeUndefined()
+    expect(challengeCalls[1].secret).toBeUndefined()
   })
 
   it('sends the real-shape App Attest keyId verbatim — padded base64, never re-encoded', async () => {

@@ -1,16 +1,16 @@
 /* eslint-env jest */
 
-// The other half of the "attestation resets on every secret set/reset" directive
-// (attestation-reset-on-secret-change plan): registerSecret and updateSecret —
-// the SET paths — must clear the local attestation record after persisting the
-// identity, so a same-uuid secret rotation (or a same-uuid register echo) cannot
-// keep an attestation minted under the previous secret. The skip check in
-// attestOnce is uuid-bound, so without this clear a rotated secret under the
-// same uuid would silently skip re-attestation forever.
+// The secret set paths and device attestation (attestation-reset-on-secret-change plan,
+// revised by the deviceIdString model): registerSecret persists the identity AND the
+// secret (stored credentials feed launch-time joining), clears the local record so the
+// next launch re-attests under the new uuid, and per-device-revokes the abandoned old
+// uuid. updateSecret persists the rotated secret but does NOT touch the attestation —
+// it is keyed on the per-device deviceIdString, not on nick+secret.
 
 global.__DEV__ = false
 
 const deleted = []
+jest.mock('react-native', () => ({ Platform: { OS: 'ios' } }))
 jest.mock('expo-secure-store', () => ({
   deleteItemAsync: jest.fn(async (key) => { deleted.push(key) }),
   getItemAsync: jest.fn(async () => null),
@@ -23,9 +23,14 @@ jest.mock('../../../utils/showToast', () => ({
 }))
 jest.mock('@apollo/client', () => ({ gql: (strings) => strings }))
 jest.mock('uuid', () => ({ v4: jest.fn(() => '9a8b7c6d-5e4f-4a3b-8c7d-6e5f4a3b2c1d') }))
+// The reducer reads the device's own deviceIdString for the per-device revoke; pin it.
+jest.mock('../../../utils/deviceAttestation', () => ({
+  getStoredDeviceIdString: jest.fn(async () => 'device-id-string')
+}))
 jest.mock('../../../consts', () => ({
   UUID_KEY: 'uuid',
   NICK_NAME_KEY: 'nick',
+  SECRET_KEY: 'secret',
   ATTESTATION_RECORD_KEY: 'attestation-record',
   ATTESTATION_KEY_ID_KEY: 'attestation-key-id',
   gqlClient: { mutate: jest.fn() }
@@ -59,19 +64,27 @@ describe('secret set paths — attestation reset', () => {
     // The clear must not have displaced the identity persistence itself.
     expect(SecureStore.setItemAsync).toHaveBeenCalledWith(CONST.UUID_KEY, UUID)
     expect(SecureStore.setItemAsync).toHaveBeenCalledWith(CONST.NICK_NAME_KEY, 'ada')
+    // The secret is persisted beside the identity: launch-time attestation attaches
+    // stored nickName+secret when joining an existing identity (joining gate).
+    expect(SecureStore.setItemAsync).toHaveBeenCalledWith(CONST.SECRET_KEY, 's3cret')
   })
 
-  it('updateSecret clears the attestation record after storing the identity', async () => {
+  it('updateSecret persists the rotated secret but does NOT touch the attestation record', async () => {
+    // Under the deviceIdString model a rotation is not an identity change: the
+    // attestation row is keyed on the per-device deviceIdString, and the same-uuid
+    // skip check stays valid — clearing here would force needless re-attestation.
     CONST.gqlClient.mutate.mockResolvedValueOnce({
       data: { updateSecret: { uuid: UUID, nickName: 'ada' } }
     })
 
     await updateSecret({ nickName: 'ada', oldSecret: 'old', secret: 'new', uuid: UUID, topOffset: 0 })
 
-    expect(deleted).toContain(CONST.ATTESTATION_RECORD_KEY)
+    expect(deleted).not.toContain(CONST.ATTESTATION_RECORD_KEY)
     expect(deleted).not.toContain(CONST.ATTESTATION_KEY_ID_KEY)
     expect(SecureStore.setItemAsync).toHaveBeenCalledWith(CONST.UUID_KEY, UUID)
     expect(SecureStore.setItemAsync).toHaveBeenCalledWith(CONST.NICK_NAME_KEY, 'ada')
+    // The stored credentials must stay current for the joining gate.
+    expect(SecureStore.setItemAsync).toHaveBeenCalledWith(CONST.SECRET_KEY, 'new')
   })
 
   // Detect the revoke mutation by its variables shape, not the tag's runtime
@@ -91,7 +104,9 @@ describe('secret set paths — attestation reset', () => {
     const revoked = CONST.gqlClient.mutate.mock.calls
       .map(([opts]) => opts.variables)
       .filter(isRevoke)
-    expect(revoked).toEqual([{ uuid: OLD_UUID }])
+    // Per-device: the abandoned old uuid plus this device's platform and deviceIdString —
+    // the backend deletes only THIS device's row under that identity.
+    expect(revoked).toEqual([{ uuid: OLD_UUID, platform: 'ios', deviceIdString: 'device-id-string' }])
   })
 
   it('registerSecret skips the revoke for a same-uuid echo', async () => {
