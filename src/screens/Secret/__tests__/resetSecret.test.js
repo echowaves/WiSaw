@@ -29,7 +29,7 @@ jest.mock('uuid', () => ({ v4: jest.fn(() => '9a8b7c6d-5e4f-4a3b-8c7d-6e5f4a3b2c
 jest.mock('../../../utils/deviceAttestation', () => ({
   getStoredDeviceUUID: jest.fn(async () => 'device-uuid')
 }))
-// One shared, ordered log: revoke vs local-delete precedence is asserted from it.
+// One shared, ordered log: gate vs revoke vs local-delete precedence is asserted from it.
 const events = []
 jest.mock('../../../consts', () => ({
   UUID_KEY: 'uuid',
@@ -39,16 +39,28 @@ jest.mock('../../../consts', () => ({
   ATTESTATION_RECORD_KEY: 'attestation-record',
   ATTESTATION_KEY_ID_KEY: 'attestation-key-id',
   gqlClient: {
-    mutate: jest.fn(async () => {
-      events.push('revoke')
-      return { data: { revokeDeviceAttestation: true } }
+    // Dispatch on the mutation document (the test gql is (strings) => strings): the
+    // gated resetSecret and revokeDeviceAttestation carry the same variable shape.
+    mutate: jest.fn(async (opts) => {
+      const doc = String(opts.mutation)
+      if (doc.includes('revokeDeviceAttestation')) {
+        events.push('revoke')
+        return { data: { revokeDeviceAttestation: true } }
+      }
+      events.push('gate')
+      return { data: { resetSecret: true } }
     })
   }
 }))
 
 const SecureStore = require('expo-secure-store')
 const CONST = require('../../../consts')
+const deviceAttestation = require('../../../utils/deviceAttestation')
 const { resetSecret } = require('../reducer')
+
+// The default dispatch installed by the jest.mock factory above; re-applied in
+// beforeEach so a test that overrides it cannot leak into the next one.
+const defaultMutate = CONST.gqlClient.mutate.getMockImplementation()
 
 const OLD_UUID = '8f2a1111-2222-4333-8444-555566667777'
 
@@ -70,18 +82,26 @@ describe('resetSecret — attestation handling', () => {
     jest.clearAllMocks()
     SecureStore.deleteItemAsync.mockImplementation(async (key) => { deleted.push(key); events.push(`delete:${key}`) })
     SecureStore.getItemAsync.mockImplementation(uuidStoreMock)
+    deviceAttestation.getStoredDeviceUUID.mockImplementation(async () => 'device-uuid')
+    CONST.gqlClient.mutate.mockImplementation(defaultMutate)
   })
 
-  it('per-device-revokes the old identity, deletes the record and stored credentials, but keeps the device-bound keys', async () => {
+  it('gates on the server, per-device-revokes the old identity, deletes the record and stored credentials, but keeps the device-bound keys', async () => {
     await resetSecret({ topOffset: 0 })
 
-    // The backend revoke happened — per-device: old uuid + platform + this device's
-    // deviceUUID — BEFORE the local deletes; asserted from the shared ordered log.
-    const revokeCall = CONST.gqlClient.mutate.mock.calls[0]
+    // Server attestation gate FIRST (old uuid + platform + this device's deviceUUID),
+    // then the per-device revoke, then the local deletes — asserted from the ordered log.
+    const gateCall = CONST.gqlClient.mutate.mock.calls[0]
+    expect(String(gateCall[0].mutation)).toContain('resetSecret')
+    expect(gateCall[0].variables).toEqual({
+      uuid: OLD_UUID, platform: 'ios', deviceUUID: 'device-uuid'
+    })
+    const revokeCall = CONST.gqlClient.mutate.mock.calls[1]
     expect(revokeCall[0].variables).toEqual({
       uuid: OLD_UUID, platform: 'ios', deviceUUID: 'device-uuid'
     })
-    expect(events[0]).toBe('revoke')
+    expect(events.indexOf('gate'))
+      .toBeLessThan(events.indexOf('revoke'))
     expect(events.indexOf('revoke'))
       .toBeLessThan(events.indexOf(`delete:${CONST.UUID_KEY}`))
     expect(events.indexOf('revoke'))
@@ -100,7 +120,11 @@ describe('resetSecret — attestation handling', () => {
   })
 
   it('completes the local reset even when the backend revoke fails', async () => {
-    CONST.gqlClient.mutate.mockRejectedValueOnce(new Error('network down'))
+    // The gate succeeds; only the (best-effort) revoke rejects — the local reset proceeds.
+    CONST.gqlClient.mutate.mockImplementation(async (opts) => {
+      if (String(opts.mutation).includes('revokeDeviceAttestation')) throw new Error('network down')
+      return { data: { resetSecret: true } }
+    })
 
     await resetSecret({ topOffset: 0 })
 
@@ -116,6 +140,38 @@ describe('resetSecret — attestation handling', () => {
     await resetSecret({ topOffset: 0 })
 
     expect(CONST.gqlClient.mutate).not.toHaveBeenCalled()
+    expect(deleted).toContain(CONST.ATTESTATION_RECORD_KEY)
+  })
+
+  it('aborts with no local mutation when the server rejects the gated reset', async () => {
+    const { showErrorToast } = require('../../../utils/showToast')
+    CONST.gqlClient.mutate.mockImplementation(async (opts) => {
+      if (String(opts.mutation).includes('resetSecret')) throw new Error('requires an attested device')
+      return { data: { revokeDeviceAttestation: true } }
+    })
+
+    let thrown
+    try {
+      await resetSecret({ topOffset: 0 })
+    } catch (error) { thrown = error }
+
+    expect(thrown).toBeDefined()
+    expect(showErrorToast).toHaveBeenCalled()
+    // The gate aborted BEFORE the revoke and every local delete: identity intact.
+    expect(events).not.toContain('revoke')
+    expect(deleted).toHaveLength(0)
+    const uuidWrite = SecureStore.setItemAsync.mock.calls.find(([key]) => key === CONST.UUID_KEY)
+    expect(uuidWrite).toBeUndefined()
+  })
+
+  it('skips the gate and resets locally when the device cannot attest (no stored deviceUUID)', async () => {
+    deviceAttestation.getStoredDeviceUUID.mockImplementation(async () => null)
+
+    await resetSecret({ topOffset: 0 })
+
+    // No gate, no revoke (the revoke has the same prerequisite) — but the local reset ran.
+    expect(CONST.gqlClient.mutate).not.toHaveBeenCalled()
+    expect(deleted).toContain(CONST.UUID_KEY)
     expect(deleted).toContain(CONST.ATTESTATION_RECORD_KEY)
   })
 

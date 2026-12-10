@@ -93,6 +93,23 @@ describe('secret set paths — attestation reset', () => {
   const isRevoke = (vars) => vars && 'uuid' in vars && !('nickName' in vars)
   const OLD_UUID = '11111111-2222-4333-8444-555566667777'
 
+  it('registerSecret carries the device\'s deviceUUID so the server can write a join grant', async () => {
+    // Join grant (plan-attestation-join-and-gated-reset): when this attach joins an
+    // identity another device registered, the server binds this deviceUUID to the
+    // returned uuid via a short-lived grant — the next silent launch attestation
+    // (null credentials) then passes the joining gate. Optional server-side arg.
+    CONST.gqlClient.mutate.mockResolvedValue({
+      data: { registerSecret: { uuid: UUID, nickName: 'ada' } }
+    })
+
+    await registerSecret({ secret: 's3cret', topOffset: 0, nickName: 'ada', uuid: UUID })
+
+    const registerCall = CONST.gqlClient.mutate.mock.calls
+      .map(([opts]) => opts.variables)
+      .find((vars) => vars && 'nickName' in vars)
+    expect(registerCall.deviceUUID).toBe('device-uuid')
+  })
+
   it('registerSecret revokes the abandoned old uuid on the backend when the identity changes', async () => {
     SecureStore.getItemAsync.mockResolvedValue(OLD_UUID)
     CONST.gqlClient.mutate.mockImplementation(async ({ variables }) => {

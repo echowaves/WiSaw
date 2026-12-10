@@ -23,6 +23,17 @@ const REVOKE_DEVICE_ATTESTATION = gql`
   }
 `
 
+// Attestation gate for reset (plan-attestation-join-and-gated-reset): the server allows
+// resetSecret only from a device holding a live DeviceAttestations row for that uuid.
+// The gate is authoritative — a rejection or a non-true payload aborts the reset before
+// ANY local mutation. It mutates nothing server-side; the local abandon (below) still
+// revokes the old identity's row via revokeDeviceAttestation.
+const RESET_SECRET = gql`
+  mutation resetSecret($uuid: String!, $deviceUUID: String!, $platform: String!) {
+    resetSecret(uuid: $uuid, deviceUUID: $deviceUUID, platform: $platform)
+  }
+`
+
 const currentPlatform = () => (Platform.OS === 'ios' || Platform.OS === 'android' ? Platform.OS : null)
 
 // Best-effort local attestation-record clear: a leftover record must never fail
@@ -71,6 +82,29 @@ export async function revokeAttestation (uuid) {
   }
 }
 
+// Server-side reset gate (plan-attestation-join-and-gated-reset, decision OQ-1=b): only a
+// device the backend can see as attested for this uuid may reset. Applies where attestation
+// exists on this device — a supported platform and a stored deviceUUID; anything else (a
+// simulator, or a deviceUUID never persisted) cannot hold a server row, so the reset
+// proceeds locally unchanged. Throws on any server rejection or non-true payload; callers
+// surface that as a toast with no local mutation.
+async function assertResetAllowed (uuid) {
+  if (typeof uuid !== 'string' || uuid === '') return
+  const platform = currentPlatform()
+  const deviceUUID = await getStoredDeviceUUID()
+  if (!platform || !deviceUUID) {
+    console.log('Reset gate skipped: this device cannot attest')
+    return
+  }
+  const result = await CONST.gqlClient.mutate({
+    mutation: RESET_SECRET,
+    variables: { uuid, deviceUUID, platform }
+  })
+  if (result?.data?.resetSecret !== true) {
+    throw new Error('Server did not authorize the secret reset for this device')
+  }
+}
+
 // export const initialState = {
 //   uuid: null,
 //   nickName: '',
@@ -107,8 +141,8 @@ export async function registerSecret ({ secret, topOffset, nickName, uuid }) {
     const returnedSecret = (
       await CONST.gqlClient.mutate({
         mutation: gql`
-          mutation registerSecret($nickName: String!, $secret: String!, $uuid: String!) {
-            registerSecret(nickName: $nickName, secret: $secret, uuid: $uuid) {
+          mutation registerSecret($nickName: String!, $secret: String!, $uuid: String!, $deviceUUID: String) {
+            registerSecret(nickName: $nickName, secret: $secret, uuid: $uuid, deviceUUID: $deviceUUID) {
               uuid
               nickName
             }
@@ -117,7 +151,13 @@ export async function registerSecret ({ secret, topOffset, nickName, uuid }) {
         variables: {
           nickName,
           secret,
-          uuid
+          uuid,
+          // Join grant (plan-attestation-join-and-gated-reset): when this attach joins an
+          // identity another device registered, the server writes a short-lived grant
+          // binding this deviceUUID to the returned uuid — the next silent launch
+          // attestation (null credentials) then passes the joining gate via the grant.
+          // Optional server-side; a device without a stored deviceUUID sends null.
+          deviceUUID: await getStoredDeviceUUID()
         }
       })
     ).data.registerSecret
@@ -202,6 +242,18 @@ export async function updateSecret ({ nickName, oldSecret, secret, uuid, topOffs
 export async function resetSecret ({ topOffset }) {
   // console.log({ nickName })
   try {
+    let oldUuid = null
+    try {
+      oldUuid = await SecureStore.getItemAsync(CONST.UUID_KEY)
+    } catch (error) {
+      console.log('Could not read uuid for attestation revocation:', error?.message ?? error)
+    }
+
+    // Server-side attestation gate BEFORE any local mutation: a device the backend
+    // cannot see as attested for this uuid may not reset. Throws on rejection or a
+    // non-true payload — the catch below toasts and rethrows, every local key intact.
+    await assertResetAllowed(oldUuid)
+
     // Revoke the abandoned identity's attestation on the backend BEFORE the
     // local uuid is gone — after this call the old uuid is no longer attested
     // server-side. Best-effort: a failed call logs and the local reset proceeds.
@@ -210,12 +262,6 @@ export async function resetSecret ({ topOffset }) {
     // re-attests it — inherent to client-initiated best-effort revocation.
     // Deleting the record first does not close the window (it only moves the
     // gap), and the re-attestation supersedes the revoked row either way.
-    let oldUuid = null
-    try {
-      oldUuid = await SecureStore.getItemAsync(CONST.UUID_KEY)
-    } catch (error) {
-      console.log('Could not read uuid for attestation revocation:', error?.message ?? error)
-    }
     await revokeAttestation(oldUuid)
 
     await Promise.all([

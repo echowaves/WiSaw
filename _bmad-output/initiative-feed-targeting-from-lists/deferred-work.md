@@ -16,3 +16,9 @@
 - source_plan: `_bmad-output/initiative-feed-targeting-from-lists/plan-attestation-reset-on-secret-change.md`
   summary: From the motivating bmad-review, unfixed by design: write-once attestation record has no expiry/re-validation (a later-degraded device skips forever), no `isSupported` guard on the Android pre-flight, hand-rolled base64url/UTF-8 encoders untested against the backend decoder for edge inputs, enclave-key-id linkability across reset is undocumented, `PLAY_CLOUD_PROJECT_NUMBER` falsy-default can silently disable Android attestation in unsourced builds.
   evidence: adversarial/edge-case-hunter findings 5-14 of the 2026-12-06 review of `feat/device-bound-capture`; each is a real behavior gap but orthogonal to the set/reset directive this plan implemented, and several are deliberate silent-by-design trade-offs from the original plan.
+
+## Deferred from: bmad-build review of plan-attestation-join-and-gated-reset (2026-12-10)
+
+- source_plan: `_bmad-output/initiative-feed-targeting-from-lists/plan-attestation-join-and-gated-reset.md`
+  summary: AGENTS.md `bmad:context` block still describes secret reset without the new server-side `resetSecret` attestation gate; refresh it (via bmad-project-context) once the backend half of plan-attestation-join-and-gated-reset lands in WiSaw.cdk.
+  evidence: Quick-lens review pass 1, deferred per step-04 rules (fix edits an agent-context file, and the block is refresh-managed); the gate is only authoritative once the backend `resetSecret` mutation ships, so the app-side note would describe a half-shipped invariant until then.
