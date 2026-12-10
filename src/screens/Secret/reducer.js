@@ -1,5 +1,3 @@
-import { Platform } from 'react-native'
-
 import { showSuccessToast, showErrorToast, showInfoToast } from '../../utils/showToast'
 
 import { v4 as uuidv4 } from 'uuid'
@@ -10,7 +8,7 @@ import * as SecureStore from 'expo-secure-store'
 
 import * as CONST from '../../consts'
 
-import { getStoredDeviceUUID } from '../../utils/deviceAttestation'
+import { getStoredDeviceUUID, clearStoredRecord, getAttestationContext } from '../../utils/deviceAttestation'
 
 // Per-device backend revocation (WiSaw.cdk): when this device abandons its identity
 // (register under a different uuid, or reset), it deletes only ITS OWN attestation row —
@@ -34,32 +32,17 @@ const RESET_SECRET = gql`
   }
 `
 
-const currentPlatform = () => (Platform.OS === 'ios' || Platform.OS === 'android' ? Platform.OS : null)
-
-// Best-effort local attestation-record clear: a leftover record must never fail
-// an otherwise-successful secret operation. attestOnce's uuid-bound skip check
-// keeps a surviving record harmless for a different uuid; clearing makes the
-// set paths deterministic and keeps SecureStore clean.
-async function clearAttestationRecord () {
-  try {
-    await SecureStore.deleteItemAsync(CONST.ATTESTATION_RECORD_KEY)
-  } catch (error) {
-    console.log('Attestation record clear failed:', error?.message ?? error)
-  }
-}
-
 // A hung revocation must not stall the user-facing reset, so the call gets a
 // generous timeout; a timeout is a caught failure and the local reset proceeds.
 const REVOKE_TIMEOUT_MS = 10_000
 
 // Per-device: deletes only the row of the device presenting its own deviceUUID. If the
-// deviceUUID was never persisted there is no row keyed on it — skipping the call keeps
-// the mutation's required-argument contract honest.
+// deviceUUID was never persisted (getAttestationContext returns null) there is no row
+// keyed on it — skipping the call keeps the mutation's required-argument contract honest.
 export async function revokeAttestation (uuid) {
   if (typeof uuid !== 'string' || uuid === '') return
-  const platform = currentPlatform()
-  const deviceUUID = await getStoredDeviceUUID()
-  if (!platform || !deviceUUID) return
+  const context = await getAttestationContext()
+  if (!context) return
   try {
     // The timer is cleared when the mutation settles, so a fast (normal) revoke
     // leaves no pending handle behind.
@@ -68,7 +51,7 @@ export async function revokeAttestation (uuid) {
       await Promise.race([
         CONST.gqlClient.mutate({
           mutation: REVOKE_DEVICE_ATTESTATION,
-          variables: { uuid, platform, deviceUUID }
+          variables: { uuid, platform: context.platform, deviceUUID: context.deviceUUID }
         }),
         new Promise((_resolve, reject) => {
           timer = setTimeout(() => reject(new Error('revoke timeout')), REVOKE_TIMEOUT_MS)
@@ -90,15 +73,14 @@ export async function revokeAttestation (uuid) {
 // surface that as a toast with no local mutation.
 async function assertResetAllowed (uuid) {
   if (typeof uuid !== 'string' || uuid === '') return
-  const platform = currentPlatform()
-  const deviceUUID = await getStoredDeviceUUID()
-  if (!platform || !deviceUUID) {
+  const context = await getAttestationContext()
+  if (!context) {
     console.log('Reset gate skipped: this device cannot attest')
     return
   }
   const result = await CONST.gqlClient.mutate({
     mutation: RESET_SECRET,
-    variables: { uuid, deviceUUID, platform }
+    variables: { uuid, deviceUUID: context.deviceUUID, platform: context.platform }
   })
   if (result?.data?.resetSecret !== true) {
     throw new Error('Server did not authorize the secret reset for this device')
@@ -170,12 +152,7 @@ export async function registerSecret ({ secret, topOffset, nickName, uuid }) {
     // revoke so the backend does not keep attesting a uuid nobody uses (same
     // guarantee resetSecret gives). A same-uuid echo skips the revoke — the
     // next-launch re-attestation supersedes that row anyway.
-    let previousUuid = null
-    try {
-      previousUuid = await SecureStore.getItemAsync(CONST.UUID_KEY)
-    } catch (error) {
-      console.log('Could not read uuid for attestation revocation:', error?.message ?? error)
-    }
+    const previousUuid = await readStoredUuid()
     if (previousUuid && previousUuid !== returnedSecret.uuid) {
       await revokeAttestation(previousUuid)
     }
@@ -185,7 +162,7 @@ export async function registerSecret ({ secret, topOffset, nickName, uuid }) {
     // human-held and are typed by the user when moving an identity to a new device.
     // A secret attach is an identity change: drop any attestation recorded for a
     // previous identity (or a same-uuid echo) so the next launch re-attests.
-    await clearAttestationRecord()
+    await clearStoredRecord()
 
     showSuccessToast('Secret attached to this device.', { topOffset })
 
@@ -239,15 +216,21 @@ export async function updateSecret ({ nickName, oldSecret, secret, uuid, topOffs
   }
 }
 
+// Best-effort read of the stored identity uuid: a read failure must never fail
+// the caller — it just means no abandonment is detected.
+async function readStoredUuid () {
+  try {
+    return await SecureStore.getItemAsync(CONST.UUID_KEY)
+  } catch (error) {
+    console.log('Could not read uuid for attestation revocation:', error?.message ?? error)
+    return null
+  }
+}
+
 export async function resetSecret ({ topOffset }) {
   // console.log({ nickName })
   try {
-    let oldUuid = null
-    try {
-      oldUuid = await SecureStore.getItemAsync(CONST.UUID_KEY)
-    } catch (error) {
-      console.log('Could not read uuid for attestation revocation:', error?.message ?? error)
-    }
+    const oldUuid = await readStoredUuid()
 
     // Server-side attestation gate BEFORE any local mutation: a device the backend
     // cannot see as attested for this uuid may not reset. Throws on rejection or a

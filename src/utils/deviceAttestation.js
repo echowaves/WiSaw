@@ -30,7 +30,9 @@ const RECORD_DEVICE_ATTESTATION = gql`
   }
 `
 
-const currentPlatform = () => (Platform.OS === 'ios' || Platform.OS === 'android' ? Platform.OS : null)
+// Exported so the secret set/reset paths share this exact platform gate (single
+// definition of "can this install attest at all").
+export const currentPlatform = () => (Platform.OS === 'ios' || Platform.OS === 'android' ? Platform.OS : null)
 
 // The Play Integrity requestHash contract, shared with the backend
 // (WiSaw.cdk/lambda-fns/controllers/attestation/_attestation.ts derivePlayRequestHash):
@@ -59,7 +61,9 @@ async function getStoredRecord () {
   }
 }
 
-async function clearStoredRecord () {
+// Exported: the registerSecret path clears the same best-effort record (a leftover
+// record must never fail an otherwise-successful secret operation).
+export async function clearStoredRecord () {
   try {
     await SecureStore.deleteItemAsync(CONST.ATTESTATION_RECORD_KEY)
   } catch (error) {
@@ -191,6 +195,17 @@ async function mintDeviceUUID () {
 
 async function ensureDeviceUUID () {
   return (await getStoredDeviceUUID()) ?? (await mintDeviceUUID())
+}
+
+// The precondition both secret-op attestation calls share (revoke, reset gate):
+// a supported platform AND a persisted deviceUUID. Null means this device — a
+// simulator, or one whose deviceUUID was never persisted — cannot hold a server
+// attestation row, so callers skip the network call.
+export async function getAttestationContext () {
+  const platform = currentPlatform()
+  const deviceUUID = await getStoredDeviceUUID()
+  if (!platform || !deviceUUID) return null
+  return { platform, deviceUUID }
 }
 
 async function fetchChallenge (uuid, platform, deviceUUID) {

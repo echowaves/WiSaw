@@ -9,24 +9,10 @@
 
 global.__DEV__ = false
 
-const deleted = []
-jest.mock('react-native', () => ({ Platform: { OS: 'ios' } }))
-jest.mock('expo-secure-store', () => ({
-  deleteItemAsync: jest.fn(async (key) => { deleted.push(key) }),
-  getItemAsync: jest.fn(async () => null),
-  setItemAsync: jest.fn(async () => {})
-}))
-jest.mock('../../../utils/showToast', () => ({
-  showSuccessToast: jest.fn(),
-  showErrorToast: jest.fn(),
-  showInfoToast: jest.fn()
-}))
-jest.mock('@apollo/client', () => ({ gql: (strings) => strings }))
-jest.mock('uuid', () => ({ v4: jest.fn(() => '9a8b7c6d-5e4f-4a3b-8c7d-6e5f4a3b2c1d') }))
-// The reducer reads the device's own deviceUUID for the per-device revoke; pin it.
-jest.mock('../../../utils/deviceAttestation', () => ({
-  getStoredDeviceUUID: jest.fn(async () => 'device-uuid')
-}))
+// The shared mock header (react-native, expo-secure-store, showToast, @apollo/client,
+// uuid, utils/deviceAttestation) lives here; requiring it registers those mocks.
+const { deleted } = require('../testUtils/secretMocks')
+
 jest.mock('../../../consts', () => ({
   UUID_KEY: 'uuid',
   NICK_NAME_KEY: 'nick',
@@ -42,6 +28,10 @@ const { registerSecret, updateSecret } = require('../reducer')
 
 const UUID = '8f2a1111-2222-4333-8444-555566667777'
 
+// The shared register fixture: one successful attach of nick 'ada' to UUID.
+const runRegister = () =>
+  registerSecret({ secret: 's3cret', topOffset: 0, nickName: 'ada', uuid: UUID })
+
 describe('secret set paths — attestation reset', () => {
   beforeEach(() => {
     deleted.length = 0
@@ -51,12 +41,18 @@ describe('secret set paths — attestation reset', () => {
     SecureStore.setItemAsync.mockResolvedValue(undefined)
   })
 
+  // Detect the revoke mutation by its variables shape, not the tag's runtime
+  // form (the real Apollo gql may return a DocumentNode, not a template array).
+  const isRevoke = (vars) => vars && 'uuid' in vars && !('nickName' in vars)
+  const revokeVariables = () =>
+    CONST.gqlClient.mutate.mock.calls.map(([opts]) => opts.variables).filter(isRevoke)
+
   it('registerSecret clears the attestation record after storing the identity', async () => {
     CONST.gqlClient.mutate.mockResolvedValueOnce({
       data: { registerSecret: { uuid: UUID, nickName: 'ada' } }
     })
 
-    await registerSecret({ secret: 's3cret', topOffset: 0, nickName: 'ada', uuid: UUID })
+    await runRegister()
 
     expect(deleted).toContain(CONST.ATTESTATION_RECORD_KEY)
     // The enclave key id is not identity-bound and must survive.
@@ -88,9 +84,6 @@ describe('secret set paths — attestation reset', () => {
     expect(SecureStore.setItemAsync).not.toHaveBeenCalledWith(CONST.SECRET_KEY, expect.anything())
   })
 
-  // Detect the revoke mutation by its variables shape, not the tag's runtime
-  // form (the real Apollo gql may return a DocumentNode, not a template array).
-  const isRevoke = (vars) => vars && 'uuid' in vars && !('nickName' in vars)
   const OLD_UUID = '11111111-2222-4333-8444-555566667777'
 
   it('registerSecret carries the device\'s deviceUUID so the server can write a join grant', async () => {
@@ -102,7 +95,7 @@ describe('secret set paths — attestation reset', () => {
       data: { registerSecret: { uuid: UUID, nickName: 'ada' } }
     })
 
-    await registerSecret({ secret: 's3cret', topOffset: 0, nickName: 'ada', uuid: UUID })
+    await runRegister()
 
     const registerCall = CONST.gqlClient.mutate.mock.calls
       .map(([opts]) => opts.variables)
@@ -117,14 +110,11 @@ describe('secret set paths — attestation reset', () => {
       return { data: { registerSecret: { uuid: UUID, nickName: 'ada' } } }
     })
 
-    await registerSecret({ secret: 's3cret', topOffset: 0, nickName: 'ada', uuid: UUID })
+    await runRegister()
 
-    const revoked = CONST.gqlClient.mutate.mock.calls
-      .map(([opts]) => opts.variables)
-      .filter(isRevoke)
     // Per-device: the abandoned old uuid plus this device's platform and deviceUUID —
     // the backend deletes only THIS device's row under that identity.
-    expect(revoked).toEqual([{ uuid: OLD_UUID, platform: 'ios', deviceUUID: 'device-uuid' }])
+    expect(revokeVariables()).toEqual([{ uuid: OLD_UUID, platform: 'ios', deviceUUID: 'device-uuid' }])
   })
 
   it('registerSecret skips the revoke for a same-uuid echo', async () => {
@@ -133,12 +123,9 @@ describe('secret set paths — attestation reset', () => {
       data: { registerSecret: { uuid: UUID, nickName: 'ada' } }
     })
 
-    await registerSecret({ secret: 's3cret', topOffset: 0, nickName: 'ada', uuid: UUID })
+    await runRegister()
 
-    const revokes = CONST.gqlClient.mutate.mock.calls
-      .map(([opts]) => opts.variables)
-      .filter(isRevoke)
-    expect(revokes).toHaveLength(0)
+    expect(revokeVariables()).toHaveLength(0)
   })
 
   it('registerSecret still surfaces the failure and stores nothing when the mutation rejects', async () => {
@@ -146,7 +133,7 @@ describe('secret set paths — attestation reset', () => {
 
     let thrown
     try {
-      await registerSecret({ secret: 's3cret', topOffset: 0, nickName: 'ada', uuid: UUID })
+      await runRegister()
     } catch (error) { thrown = error }
 
     expect(thrown).toBeDefined()

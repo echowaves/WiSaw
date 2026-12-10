@@ -10,25 +10,10 @@
 
 global.__DEV__ = false
 
-const deleted = []
-jest.mock('react-native', () => ({ Platform: { OS: 'ios' } }))
-jest.mock('expo-secure-store', () => ({
-  deleteItemAsync: jest.fn(async (key) => { deleted.push(key) }),
-  getItemAsync: jest.fn(async () => null),
-  setItemAsync: jest.fn(async () => {})
-}))
-jest.mock('../../../utils/showToast', () => ({
-  showSuccessToast: jest.fn(),
-  showErrorToast: jest.fn(),
-  showInfoToast: jest.fn()
-}))
-jest.mock('@apollo/client', () => ({ gql: (strings) => strings }))
-// The uuid package is ESM; jest here loads CommonJS. getUUID only needs a fresh id.
-jest.mock('uuid', () => ({ v4: jest.fn(() => '9a8b7c6d-5e4f-4a3b-8c7d-6e5f4a3b2c1d') }))
-// The reducer reads the device's own deviceUUID for the per-device revoke; pin it.
-jest.mock('../../../utils/deviceAttestation', () => ({
-  getStoredDeviceUUID: jest.fn(async () => 'device-uuid')
-}))
+// The shared mock header (react-native, expo-secure-store, showToast, @apollo/client,
+// uuid, utils/deviceAttestation) lives here; requiring it registers those mocks.
+const { deleted } = require('../testUtils/secretMocks')
+
 // One shared, ordered log: gate vs revoke vs local-delete precedence is asserted from it.
 const events = []
 jest.mock('../../../consts', () => ({
@@ -58,6 +43,14 @@ const CONST = require('../../../consts')
 const deviceAttestation = require('../../../utils/deviceAttestation')
 const { resetSecret } = require('../reducer')
 
+// Pin the can-attest precondition the way a real device would: the reducer asks
+// getAttestationContext, whose default mirrors the pinned deviceUUID above. A test
+// that nulls getStoredDeviceUUID must null this too.
+const contextFromDeviceUUID = () =>
+  deviceAttestation.getStoredDeviceUUID().then((deviceUUID) =>
+    deviceUUID ? { platform: 'ios', deviceUUID } : null
+  )
+
 // The default dispatch installed by the jest.mock factory above; re-applied in
 // beforeEach so a test that overrides it cannot leak into the next one.
 const defaultMutate = CONST.gqlClient.mutate.getMockImplementation()
@@ -83,6 +76,7 @@ describe('resetSecret — attestation handling', () => {
     SecureStore.deleteItemAsync.mockImplementation(async (key) => { deleted.push(key); events.push(`delete:${key}`) })
     SecureStore.getItemAsync.mockImplementation(uuidStoreMock)
     deviceAttestation.getStoredDeviceUUID.mockImplementation(async () => 'device-uuid')
+    deviceAttestation.getAttestationContext.mockImplementation(contextFromDeviceUUID)
     CONST.gqlClient.mutate.mockImplementation(defaultMutate)
   })
 
