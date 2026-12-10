@@ -108,13 +108,16 @@ export async function getStoredDeviceUUID () {
     if (typeof stored === 'string' && stored !== '') return stored
     return null
   } catch (error) {
-    console.log('Device uuid unreadable, regenerating:', error?.message ?? error)
+    console.log('Device uuid unreadable:', error?.message ?? error)
     return null
   }
 }
 
-// uuidv4 shape — the same check the server's assertValidUuid(value, 'deviceUUID')
-// applies, so a value carried over from the legacy key is one the server accepts.
+// uuidv4 shape — deliberately STRICTER than the server: the server's
+// assertValidUuid(value, 'deviceUUID') accepts any 36-char dash-hex UUID
+// (isValidUuidFormat), while this regex additionally requires the version-4 and
+// variant nibbles. Only values this client itself could have minted (uuidv4) are
+// carried over; stricter implies compatible here — the server would accept them too.
 const DEVICE_UUID_V4_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
 // One-shot migration from the pre-rename key (RN-1/RN-2): a UUID-format value under
@@ -146,11 +149,23 @@ async function migrateLegacyDeviceIdString () {
   }
   try {
     await SecureStore.setItemAsync(CONST.DEVICE_UUID_KEY, legacy)
+  } catch (error) {
+    // The write failed: return the legacy value anyway — attesting with the
+    // unpersisted carry this launch mirrors mintDeviceUUID's persist-failure
+    // path — and leave the old key in place so the next launch retries the
+    // carry-over instead of destroying it with a fresh mint.
+    console.log('Legacy device id string carry-over write failed; attesting with unpersisted value:', error?.message ?? error)
+    return legacy
+  }
+  // The write succeeded — the carry-over stands. Delete the old key
+  // best-effort in its own try/catch: a failed delete leaves a harmless legacy
+  // value the next launch sees but the new key wins, so the carry-over stands
+  // and the stale key can be cleaned then. A delete failure must never undo
+  // the successful write above.
+  try {
     await SecureStore.deleteItemAsync(CONST.LEGACY_DEVICE_ID_STRING_KEY)
   } catch (error) {
-    // The carry-over failed: treat as absent and mint fresh.
-    console.log('Legacy device id string carry-over failed, minting fresh:', error?.message ?? error)
-    return null
+    console.log('Legacy device id string delete failed:', error?.message ?? error)
   }
   return legacy
 }

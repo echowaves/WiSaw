@@ -153,7 +153,7 @@ describe('attestAtLaunch — iOS', () => {
   it('carries a UUID-format value over from the legacy key and deletes the old key (RN-1)', async () => {
     // A device upgraded from the pre-rename build: the old key holds a valid
     // UUID-format value. Mint-once must carry it over untouched, write it under
-    // the new key, and delete the old key — exactly one new-key entry remains.
+    // the new key, and delete the old key.
     const CARRIED = '1f2e3d4c-5b6a-4978-8a91-2b3c4d5e6f70'
     SecureStore.getItemAsync.mockImplementation(async (key) => {
       if (key === CONST.LEGACY_DEVICE_ID_STRING_KEY) return CARRIED
@@ -167,11 +167,54 @@ describe('attestAtLaunch — iOS', () => {
     expect(firstChallenge.deviceUUID).toBe(CARRIED)
     expect(SecureStore.setItemAsync).toHaveBeenCalledWith(CONST.DEVICE_UUID_KEY, CARRIED)
     expect(SecureStore.deleteItemAsync).toHaveBeenCalledWith(CONST.LEGACY_DEVICE_ID_STRING_KEY)
-    // The old key is gone and never consulted again: migrate-once means the
-    // legacy read happens exactly once and the old value never rides the wire.
+    // What this pins: the carried value is written under the new key, the old
+    // key is deleted, migrate-once reads the legacy key exactly once, and the
+    // wire carries the carried value.
     const legacyReads = SecureStore.getItemAsync.mock.calls.filter(([key]) => key === CONST.LEGACY_DEVICE_ID_STRING_KEY)
     expect(legacyReads).toHaveLength(1)
     expect(challengeCalls.every((vars) => vars.deviceUUID === CARRIED)).toBe(true)
+  })
+
+  it('attests with the carried legacy value when the new-key write fails and completes the migration next launch (RN-1 write-failure ordering)', async () => {
+    // The legacy key holds a valid UUID-format value, but the carry-over write
+    // under the new key rejects once. The launch must still attest with the
+    // CARRIED value — a failed write must not destroy it with a fresh mint —
+    // leave the legacy key in place, and the next launch (writes succeeding)
+    // completes the migration.
+    const CARRIED = '1f2e3d4c-5b6a-4978-8a91-2b3c4d5e6f70'
+    SecureStore.getItemAsync.mockImplementation(async (key) => {
+      if (key === CONST.LEGACY_DEVICE_ID_STRING_KEY) return CARRIED
+      if (key === CONST.ATTESTATION_KEY_ID_KEY) return 'stored-key-id'
+      return null
+    })
+    let failCarryOverWrite = true
+    const originalSetItem = SecureStore.setItemAsync.getMockImplementation()
+    SecureStore.setItemAsync.mockImplementation(async (key, value) => {
+      if (key === CONST.DEVICE_UUID_KEY && value === CARRIED && failCarryOverWrite) {
+        failCarryOverWrite = false
+        throw new Error('write failed once')
+      }
+      if (originalSetItem) return originalSetItem(key, value)
+    })
+
+    await attestAtLaunch(UUID)
+
+    // The key assertion: a failed write did not destroy the carry-over.
+    const [firstChallenge] = challengeCalls
+    expect(firstChallenge.deviceUUID).toBe(CARRIED)
+    // The failed write must not delete the legacy key — the next launch needs
+    // it to complete the migration (the delete is only reached after a
+    // successful write).
+    const legacyDeletes = SecureStore.deleteItemAsync.mock.calls.filter(([key]) => key === CONST.LEGACY_DEVICE_ID_STRING_KEY)
+    expect(legacyDeletes).toHaveLength(0)
+
+    // Subsequent launch with the one-shot rejection spent: the carry-over
+    // completes under the new key and the stale legacy key is finally deleted.
+    challengeCalls = []
+    await attestAtLaunch(UUID)
+    expect(challengeCalls[0].deviceUUID).toBe(CARRIED)
+    expect(SecureStore.setItemAsync).toHaveBeenCalledWith(CONST.DEVICE_UUID_KEY, CARRIED)
+    expect(SecureStore.deleteItemAsync).toHaveBeenCalledWith(CONST.LEGACY_DEVICE_ID_STRING_KEY)
   })
 
   it('discards a pre-rename 64-hex legacy value and mints a fresh uuidv4 (RN-2)', async () => {
