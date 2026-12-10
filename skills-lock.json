@@ -202,45 +202,6 @@
       "skillPath": "skills/toolsmith/bmod-toolsmith/SKILL.md",
       "source": "bmad-code-org/BMAD-METHOD",
       "sourceType": "github"
-    },
-    "caveman": {
-      "computedHash": "",
-      "skillPath": "caveman/SKILL.md",
-      "source": "JuliusBrussee/caveman",
-      "sourceType": "github"
-    },
-    "caveman-commit": {
-      "commit": "c5fea1e0b4f1a619f1c92f0ca5faa78d746bff97",
-      "computedHash": "2c1472fb59eedd3cfba0b6512dc470a00287343ade421db55c21a6fb52afbe86",
-      "skillPath": "skills/caveman-commit/SKILL.md",
-      "source": "JuliusBrussee/caveman",
-      "sourceType": "github"
-    },
-    "caveman-compress": {
-      "computedHash": "",
-      "skillPath": "caveman-compress/SKILL.md",
-      "source": "JuliusBrussee/caveman",
-      "sourceType": "github"
-    },
-    "caveman-help": {
-      "commit": "c5fea1e0b4f1a619f1c92f0ca5faa78d746bff97",
-      "computedHash": "6a3e3d37fa03b4aa0622a6aec14446a243619c1539ad419e065dc8b1cd70aacd",
-      "skillPath": "skills/caveman-help/SKILL.md",
-      "source": "JuliusBrussee/caveman",
-      "sourceType": "github"
-    },
-    "caveman-review": {
-      "commit": "c5fea1e0b4f1a619f1c92f0ca5faa78d746bff97",
-      "computedHash": "c55908f8ee0dca0e59690e939dfd4a877bd9361897ae5fced096274a77509154",
-      "skillPath": "skills/caveman-review/SKILL.md",
-      "source": "JuliusBrussee/caveman",
-      "sourceType": "github"
-    },
-    "compress": {
-      "computedHash": "",
-      "skillPath": "skills/compress/SKILL.md",
-      "source": "JuliusBrussee/caveman",
-      "sourceType": "github"
     }
   },
   "version": 2
