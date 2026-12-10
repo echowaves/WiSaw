@@ -26,7 +26,7 @@ Rules that matter:
 - BMad skills run Python scripts through `uv` (`uv run <script>`). `_bmad/` holds the installed config and scripts; `_bmad/render/` is regenerated per run and is git-ignored.
 
 <!-- bmad:context -->
-<!-- Verified 2026-12-05 against 341e4287. Managed by bmad-project-context; edits inside this block are replaced on refresh. Keep anything you want preserved outside the markers. -->
+<!-- Verified 2026-12-10 against WiSaw b073e6e8 / WiSaw.cdk f25b91b. Managed by bmad-project-context; edits inside this block are replaced on refresh. Keep anything you want preserved outside the markers. -->
 
 ## WiSaw
 
@@ -48,8 +48,7 @@ Photo-and-wave social app in React Native — Expo SDK 58, React Native 0.88, Ex
 - GraphQL queries are inline `gql` literals in `src/screens/*/reducer.js`. Despite the name these are plain async service functions imported as `import * as reducer from './reducer'` — this repo has no `useReducer`, and no Redux.
 - Theme tokens: `LIGHT_THEME` and `DARK_THEME` in `src/theme/sharedStyles.js`.
 - GraphQL schema: `../WiSaw.cdk/graphql/schema.graphql`.
-- Device-bound photo capture spans both repos: the app signs a capture record (`src/utils/deviceCredential.js`, signed at queue time in `src/screens/PhotosList/upload/photoUploadService.js`); the backend rebuilds the same canonical bytes in `../WiSaw.cdk/lambda-fns/utilities/captureRecord.ts`. A change to the record contract must land in both.
-- Device attestation spans both repos too (branch `feat/device-bound-capture`): the app attests at launch (`src/utils/deviceAttestation.js`) and every secret set/reset resets it — `src/screens/Secret/reducer.js` clears the local record on all three paths and `resetSecret` calls the backend's `revokeDeviceAttestation` (`../WiSaw.cdk/lambda-fns/controllers/attestation/`); `recordDeviceAttestation`'s `Boolean!` result must be checked (`!== true` throws). Plans: `_bmad-output/initiative-feed-targeting-from-lists/plan-attestation-reset-on-secret-change.md` (app) and `../WiSaw.cdk/_bmad-output/plan-attestation-reset-on-secret-change.md` (backend).
+- Device attestation spans both repos (branch `feat/device-bound-capture`): the app attests at launch (`src/utils/deviceAttestation.js`, silent retry-by-relaunch). Secret ops interact with it in `src/screens/Secret/reducer.js`: nick+secret are human-held — never persist them (the `SECRET_KEY` delete is legacy cleanup only); `registerSecret` carries the device's `deviceUUID` so the backend can write a short-lived single-use join grant; `resetSecret` must pass the backend `resetSecret(uuid, deviceUUID, platform)` attestation gate — rejection or a non-`true` payload aborts before ANY local key is touched; `recordDeviceAttestation`'s `Boolean!` result must be checked (`!== true` throws). Backend controllers: `../WiSaw.cdk/lambda-fns/controllers/attestation/` and `secrets/`. Plans: `_bmad-output/initiative-feed-targeting-from-lists/plan-attestation-join-and-gated-reset.md` (app; the backend brief sits beside it), `../WiSaw.cdk/_bmad-output/plan-attestation-join-and-gated-reset.md`, and the older `plan-attestation-reset-on-secret-change.md` pair.
 - Specs: `docs/specs/<feature>/spec.md` is current EARS-style, but some name deleted files — trust the source over a spec. Top-level `docs/*.md` are dated fix summaries, not guidance.
 
 ## Running and verifying
