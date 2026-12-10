@@ -11,6 +11,8 @@ exclude_paths:
   - ".cline/**"
   - ".clinerules/**"
   - ".agents/skills/**"
+  - "_bmad/**"
+  - "_bmad-output/**"
 
 exclude_patterns:
   # - "**/package-lock.json"
