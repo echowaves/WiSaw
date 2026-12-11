@@ -1,11 +1,13 @@
 /* eslint-env jest */
 
-// Forgotten-secret reset (plan-reset-secret-with-secret-param): the server authorizes
-// by the device's LIVE attestation — no old secret is required or accepted. On success
-// the device KEEPS its identity (uuid + nick) and the stored ATTESTATION_RECORD_KEY
-// survives unchanged (decision 4) unless it names a different uuid. The detach path
-// (local abandon + best-effort per-device revoke) lives in detachIdentity below —
-// its own describe block pins that unchanged behavior (RST-E).
+// Forgotten-secret reset (plan-reset-secret-with-secret-param, renegotiated by
+// plan-immediate-reattestation-after-secret-ops): the server authorizes by the
+// device's LIVE attestation — no old secret is required or accepted. On success the
+// device KEEPS its identity (uuid + nick), the stored ATTESTATION_RECORD_KEY is
+// cleared UNCONDITIONALLY, and the silent attestation flow re-runs immediately
+// (IMM-2) with no revoke — the server row is kept by design. The detach path
+// (local abandon + best-effort per-device revoke + immediate re-attestation, IMM-3)
+// lives in detachIdentity below — its own describe block.
 
 global.__DEV__ = false
 
@@ -31,7 +33,6 @@ const deviceAttestation = require('../../../utils/deviceAttestation')
 const { resetSecret, detachIdentity } = require('../reducer')
 
 const UUID = '8f2a1111-2222-4333-8444-555566667777'
-const OTHER_UUID = '7a1b2222-3333-4444-9555-666677778888'
 const NICK = 'hopper'
 const NEW_SECRET = 'brand-new-forgotten-reset-secret'
 
@@ -82,16 +83,20 @@ describe('resetSecret — forgotten-secret reset keeps the identity (RST-D)', ()
     expect(opts.variables.secret).toBeUndefined()
     expect(result).toEqual({ uuid: UUID, nickName: NICK })
 
-    // Identity persists: same uuid + nick echoed back, nothing deleted.
+    // Identity persists: uuid + nick are re-pinned; the new secret is NOT
+    // persisted (decision 2026-12-10): nick+secret stay human-held.
     expect(SecureStore.setItemAsync.mock.calls).toContainEqual([CONST.UUID_KEY, UUID])
     expect(SecureStore.setItemAsync.mock.calls).toContainEqual([CONST.NICK_NAME_KEY, NICK])
-    expect(SecureStore.deleteItemAsync).not.toHaveBeenCalled()
-    expect(deleted).toHaveLength(0)
-    // The new secret is NOT persisted (decision 2026-12-10): nick+secret stay human-held.
     expect(SecureStore.setItemAsync).not.toHaveBeenCalledWith(CONST.SECRET_KEY, expect.anything())
+    // The ONLY deletion is the unconditional record clear (IMM-2) — no revoke,
+    // no identity keys touched.
+    expect(deleted).toEqual([CONST.ATTESTATION_RECORD_KEY])
   })
 
-  it('keeps the stored attestation record when it belongs to this uuid (decision 4)', async () => {
+  it('clears the record unconditionally and re-attests with the kept uuid, without revoking (IMM-2)', async () => {
+    // The old decision-4 posture (keep the record when it matches the kept uuid)
+    // is superseded: the surviving record pins the old proof, and the uuid-bound
+    // skip check would suppress the fresh issuance — so the clear is unconditional.
     SecureStore.getItemAsync.mockImplementation(async (key) => {
       if (key === CONST.ATTESTATION_RECORD_KEY) {
         return JSON.stringify({ uuid: UUID, platform: 'ios', attestedAt: 'now' })
@@ -101,28 +106,11 @@ describe('resetSecret — forgotten-secret reset keeps the identity (RST-D)', ()
 
     await run()
 
-    // Survives a successful reset UNCHANGED — no delete, no rewrite.
-    expect(deleted).not.toContain(CONST.ATTESTATION_RECORD_KEY)
-    expect(SecureStore.setItemAsync).not.toHaveBeenCalledWith(CONST.ATTESTATION_RECORD_KEY, expect.anything())
-  })
-
-  it('clears the stored attestation record when it names a different uuid', async () => {
-    SecureStore.getItemAsync.mockImplementation(async (key) => {
-      if (key === CONST.ATTESTATION_RECORD_KEY) {
-        return JSON.stringify({ uuid: OTHER_UUID, platform: 'ios', attestedAt: 'now' })
-      }
-      return defaultGetItem(key)
-    })
-
-    await run()
-
     expect(deleted).toContain(CONST.ATTESTATION_RECORD_KEY)
-  })
-
-  it('keeps the record when no record is stored (nothing contradicts the identity)', async () => {
-    await run()
-
-    expect(deleted).not.toContain(CONST.ATTESTATION_RECORD_KEY)
+    expect(deviceAttestation.attestAtLaunch).toHaveBeenCalledWith(UUID)
+    // No revoke — the authorization row is kept by design (already spent).
+    const calls = CONST.gqlClient.mutate.mock.calls.map(([opts]) => opts)
+    expect(calls.some((opts) => String(opts.mutation).includes('revokeDeviceAttestation'))).toBe(false)
   })
 
   it('aborts with no local mutation when the server rejects the reset', async () => {
@@ -139,6 +127,8 @@ describe('resetSecret — forgotten-secret reset keeps the identity (RST-D)', ()
     // No identity write, no delete: the device is untouched.
     expect(SecureStore.setItemAsync).not.toHaveBeenCalled()
     expect(deleted).toHaveLength(0)
+    // IMM-4: a gate/server rejection triggers no attestation.
+    expect(deviceAttestation.attestAtLaunch).not.toHaveBeenCalled()
   })
 
   it('throws without local mutation unless the payload is exactly true', async () => {
@@ -203,6 +193,22 @@ describe('detachIdentity — local abandon unchanged (RST-E)', () => {
     const uuidWrite = writeOf(CONST.UUID_KEY)
     expect(uuidWrite).toBeDefined()
     expect(uuidWrite[1]).toMatch(/^[0-9a-f-]{36}$/)
+  })
+
+  it('re-attests immediately under the freshly minted uuid after the local deletes (IMM-3)', async () => {
+    // Model the delete: once UUID_KEY is gone, getUUID mints a fresh one.
+    SecureStore.getItemAsync.mockImplementation(async (key) => {
+      if (key === CONST.UUID_KEY && deleted.includes(CONST.UUID_KEY)) return null
+      return UUID
+    })
+
+    await detachIdentity({ topOffset: 0 })
+
+    // The record was deleted above, so attestAtLaunch (whose skip guards live in
+    // the real attestOnce) issues a fresh proof under the new identity now.
+    expect(deviceAttestation.attestAtLaunch).toHaveBeenCalledWith('9a8b7c6d-5e4f-4a3b-8c7d-6e5f4a3b2c1d')
+    // Triggered after the deletes: the old record is already gone.
+    expect(deleted).toContain(CONST.ATTESTATION_RECORD_KEY)
   })
 
   it('completes the local detach even when the backend revoke fails', async () => {

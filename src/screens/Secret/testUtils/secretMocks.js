@@ -28,11 +28,14 @@ jest.mock('@apollo/client', () => ({ gql: (strings) => strings }))
 jest.mock('uuid', () => ({ v4: jest.fn(() => '9a8b7c6d-5e4f-4a3b-8c7d-6e5f4a3b2c1d') }))
 // The reducer pulls the attestation helpers from here; the real module imports
 // native ESM deps jest cannot load, so this mock pins the exports under test:
-// the device's own deviceUUID, the can-attest precondition, and the record clear
-// (delegating to the mocked SecureStore, so deleted-record assertions still hold).
+// the device's own deviceUUID, the can-attest precondition, the record clear
+// (delegating to the mocked SecureStore, so deleted-record assertions still hold),
+// and the immediate re-attestation trigger (attestAtLaunch — asserted by the
+// IMM pins in plan-immediate-reattestation-after-secret-ops).
 jest.mock('../../../utils/deviceAttestation', () => ({
   getStoredDeviceUUID: jest.fn(async () => 'device-uuid'),
   currentPlatform: jest.fn(() => 'ios'),
+  attestAtLaunch: jest.fn(async () => {}),
   getAttestationContext: jest.fn(async () => ({ platform: 'ios', deviceUUID: 'device-uuid' })),
   clearStoredRecord: jest.fn(async () => {
     const SecureStore = require('expo-secure-store')

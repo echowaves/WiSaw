@@ -8,7 +8,17 @@ import * as SecureStore from 'expo-secure-store'
 
 import * as CONST from '../../consts'
 
-import { getStoredDeviceUUID, clearStoredRecord, getAttestationContext } from '../../utils/deviceAttestation'
+import { getStoredDeviceUUID, clearStoredRecord, getAttestationContext, attestAtLaunch } from '../../utils/deviceAttestation'
+
+// Immediate re-attestation hook (plan-immediate-reattestation-after-secret-ops,
+// decision 2026-12-10): after a SUCCESSFUL secret op the silent launch flow re-runs
+// for the resulting identity in the same session instead of waiting for the next
+// launch. Fire-and-forget: attestAtLaunch never throws, never toasts, and its
+// in-flight dedup shares one run with a concurrent launch retry (IMM-6); the catch
+// keeps the contract fail-soft even if it ever did reject (IMM-1..3).
+function reattestNow (uuid) {
+  attestAtLaunch(uuid).catch(() => {})
+}
 
 // Per-device backend revocation (WiSaw.cdk): when this device abandons its identity
 // (register under a different uuid, or reset), it deletes only ITS OWN attestation row —
@@ -140,8 +150,14 @@ export async function registerSecret ({ secret, topOffset, nickName, uuid }) {
     // The secret is NOT persisted here (decision 2026-12-10): nick+secret remain
     // human-held and are typed by the user when moving an identity to a new device.
     // A secret attach is an identity change: drop any attestation recorded for a
-    // previous identity (or a same-uuid echo) so the next launch re-attests.
+    // previous identity (or a same-uuid echo) so the fresh issuance below (or the
+    // next launch) is never skipped by the stale record.
     await clearStoredRecord()
+
+    // IMM-1: re-run the silent attestation for the returned uuid now — a joining
+    // device holds only the short-lived grant until then (fail-soft; next launch
+    // retries if this fails).
+    reattestNow(returnedSecret.uuid)
 
     showSuccessToast('Secret attached to this device.', { topOffset })
 
@@ -206,35 +222,12 @@ async function readStoredUuid () {
   }
 }
 
-// Best-effort read of the stored attestation record (UUID-keyed JSON): a read or
-// parse failure returns null — treated as "no record", which keeps the identity.
-async function readStoredRecord () {
-  try {
-    const raw = await SecureStore.getItemAsync(CONST.ATTESTATION_RECORD_KEY)
-    if (!raw) return null
-    const record = JSON.parse(raw)
-    return record && typeof record === 'object' ? record : null
-  } catch (error) {
-    console.log('Attestation record unreadable, treating as absent:', error?.message ?? error)
-    return null
-  }
-}
-
-// Decision 4 (plan-reset-secret-with-secret-param, 2026-12-10): the stored
-// ATTESTATION_RECORD_KEY survives a successful reset unchanged — the identity
-// persists, same posture as secret rotation. The only clear is the mismatch guard:
-// a record attested for a DIFFERENT uuid contradicts the identity we kept, so the
-// device must re-attest under it.
-async function recordMentionsOtherUuid (record, uuid) {
-  if (!record) return false
-  return typeof record.uuid === 'string' && record.uuid !== uuid
-}
-
 // Forgotten-secret reset (plan-reset-secret-with-secret-param): the server authorizes
 // by the device's live attestation — no old secret anywhere in this flow. On success
-// the device KEEPS its identity (uuid, nick); the record for this identity survives.
-// The mutation returns Boolean! — the new secret is never sent back, only stored
-// server-side as a hash (decision renegotiated 2026-12-10).
+// the device KEEPS its identity (uuid, nick) and the server row survives; the local
+// record is cleared and a fresh attestation is issued immediately (IMM-2,
+// decision 2026-12-10). The mutation returns Boolean! — the new secret is never
+// sent back, only stored server-side as a hash (decision renegotiated 2026-12-10).
 export async function resetSecret ({ uuid, nickName, secret, topOffset }) {
   try {
     const context = await getAttestationContext()
@@ -264,15 +257,19 @@ export async function resetSecret ({ uuid, nickName, secret, topOffset }) {
     }
 
     // Identity persists: the stored nick stays authoritative (the server matched
-    // it case-insensitively); re-pin both keys and keep the attestation record
-    // (no local abandon, no revoke — the row is kept by design). The new secret
-    // is NOT persisted (decision 2026-12-10): nick+secret remain human-held.
+    // it case-insensitively); re-pin both keys (no local abandon, no revoke — the
+    // attestation row is kept by design; the authorization was already spent).
+    // The new secret is NOT persisted (decision 2026-12-10): nick+secret remain
+    // human-held.
     await Promise.all([storeUUID(uuid), storeNickName(nickName)])
 
-    const storedRecord = await readStoredRecord()
-    if (await recordMentionsOtherUuid(storedRecord, uuid)) {
-      await clearStoredRecord()
-    }
+    // IMM-2 (decision 2026-12-10 supersedes decision 4's keep-unchanged posture):
+    // clear the record UNCONDITIONALLY before re-attesting — a surviving record
+    // pins the old proof, and the uuid-bound skip check would make the fresh
+    // issuance below a no-op when the record's uuid already matches (fail-soft;
+    // next launch retries if this fails).
+    await clearStoredRecord()
+    reattestNow(uuid)
 
     showSuccessToast('Secret reset.', { topOffset })
 
@@ -314,6 +311,10 @@ export async function detachIdentity ({ topOffset }) {
     ])
     const uuid = await getUUID()
     await storeUUID(uuid)
+
+    // IMM-3: re-run the silent attestation under the freshly minted identity now
+    // (the record was already deleted above; fail-soft, next launch retries).
+    reattestNow(uuid)
   } catch (err11) {
     console.error({ err11 })
 

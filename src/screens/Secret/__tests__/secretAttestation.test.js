@@ -25,6 +25,7 @@ jest.mock('../../../consts', () => ({
 
 const SecureStore = require('expo-secure-store')
 const CONST = require('../../../consts')
+const deviceAttestation = require('../../../utils/deviceAttestation')
 const { registerSecret, updateSecret } = require('../reducer')
 
 const UUID = '8f2a1111-2222-4333-8444-555566667777'
@@ -62,6 +63,18 @@ describe('secret set paths — attestation reset', () => {
     expect(deleted).not.toContain(CONST.ATTESTATION_KEY_ID_KEY)
   })
 
+  it('registerSecret re-attests immediately with the returned uuid (IMM-1)', async () => {
+    CONST.gqlClient.mutate.mockResolvedValueOnce({
+      data: { registerSecret: { uuid: UUID, nickName: 'ada' } }
+    })
+
+    await runRegister()
+
+    // The silent flow re-runs in the same session — a joining device must not sit
+    // on the 24h grant (or no row at all) until the next launch.
+    expect(deviceAttestation.attestAtLaunch).toHaveBeenCalledWith(UUID)
+  })
+
   it('updateSecret persists the rotated identity but does NOT persist the secret nor touch the attestation record', async () => {
     // Under the deviceUUID model a rotation is not an identity change: the
     // attestation row is keyed on the per-device deviceUUID, and the same-uuid
@@ -75,6 +88,9 @@ describe('secret set paths — attestation reset', () => {
     // A rotation persists the identity but does NOT touch the attestation record.
     expectPersistedIdentity(deleted, { uuid: UUID, nickName: 'ada', clearsRecord: false })
     expect(deleted).not.toContain(CONST.ATTESTATION_KEY_ID_KEY)
+    // Rotation intentionally keeps the attestation (frozen decision) — no
+    // immediate re-attestation trigger either.
+    expect(deviceAttestation.attestAtLaunch).not.toHaveBeenCalled()
   })
 
   const OLD_UUID = '11111111-2222-4333-8444-555566667777'
@@ -132,5 +148,7 @@ describe('secret set paths — attestation reset', () => {
     expect(thrown).toBeDefined()
     // A failed attach must not touch the attestation record.
     expect(deleted).not.toContain(CONST.ATTESTATION_RECORD_KEY)
+    // IMM-4: a failed secret op changes nothing — no attestation trigger.
+    expect(deviceAttestation.attestAtLaunch).not.toHaveBeenCalled()
   })
 })
