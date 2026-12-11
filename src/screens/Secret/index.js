@@ -73,6 +73,7 @@ const SecretScreen = () => {
   const [showOldPassword, setShowOldPassword] = useState(false)
 
   const [showChangeSecret, setShowChangeSecret] = useState(false)
+  const [showResetSecret, setShowResetSecret] = useState(false)
 
   const [hasSeenExplainer, setHasSeenExplainer] = useState(true) // default true to avoid flash
 
@@ -87,6 +88,60 @@ const SecretScreen = () => {
     setSecret('')
     setSecretConfirm('')
     setShowChangeSecret(false)
+    setShowResetSecret(false)
+   }
+
+  // Opening one form closes the other — the shared secret/confirm fields cannot
+  // serve two open forms at once.
+  const toggleChangeSecret = () => {
+    setShowChangeSecret((v) => !v)
+    setShowResetSecret(false)
+  }
+  const toggleResetSecret = () => {
+    setShowResetSecret((v) => !v)
+    setShowChangeSecret(false)
+    setOldSecret('')
+    setSecret('')
+    setSecretConfirm('')
+   }
+
+  // Forgotten-secret reset (plan-reset-secret-with-secret-param): the server
+  // authorizes by this device's live attestation — no old secret anywhere. The
+  // device keeps its uuid + nick; the new secret is human-held from here on.
+  const handleResetSubmit = async () => {
+    if (isSubmitting) return
+
+    setIsSubmitting(true)
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium)
+
+    try {
+      const result = await reducer.resetSecret({
+        uuid,
+        nickName: nickNameText,
+        secret,
+        topOffset: toastTopOffset
+      })
+      setNickName(result.nickName)
+      setUuid(result.uuid)
+
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
+      showInfoToast('Success! 🎉', {
+        text2: 'Your secret has been reset. Remember it — no one can recover it.',
+        topOffset: toastTopOffset
+       })
+
+      await resetFields()
+      emitIdentityChange()
+     } catch (error) {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error)
+      showErrorToast({
+        title: 'Reset Failed',
+        message: error.message ?? 'Unable to reset your secret. Please try again.',
+        topOffset: toastTopOffset
+       })
+     } finally {
+      setIsSubmitting(false)
+     }
    }
   const handleSubmit = async () => {
     if (isSubmitting) return
@@ -213,7 +268,7 @@ const SecretScreen = () => {
        'Detach Identity from This Device?',
        'This removes your identity from this device only. Your nickname and secret still work — you can re-attach here or on any other device anytime, as long as you remember them.\n\nIf you forget your nickname or secret, no one can recover them — including us.',
        async () => {
-         await reducer.resetSecret({ topOffset: toastTopOffset })
+         await reducer.detachIdentity({ topOffset: toastTopOffset })
          setNickName('')
          await resetFields()
          emitIdentityChange()
@@ -258,7 +313,7 @@ const SecretScreen = () => {
                   <ActionRow
                    icon='key'
                    label='Change Secret'
-                   onPress={() => setShowChangeSecret(!showChangeSecret)}
+                   onPress={toggleChangeSecret}
                    theme={theme}
                    />
 
@@ -315,6 +370,76 @@ const SecretScreen = () => {
                        buttonStyle={[styles.submitButton, !canSubmit && styles.submitButtonDisabled]}
                        titleStyle={styles.submitButtonTitle}
                        onPress={handleSubmit}
+                       disabled={!canSubmit || isSubmitting}
+                       loading={isSubmitting}
+                       />
+                    </View>
+                  )}
+
+                  <View style={{ height: 12 }} />
+
+                  <ActionRow
+                   icon='question-circle'
+                   label='Forgot Secret? Reset'
+                   onPress={toggleResetSecret}
+                   theme={theme}
+                   />
+
+                  {showResetSecret && (
+                    <View style={styles.formCard}>
+                      <Text style={styles.resetFormHint}>
+                       Forgot your secret? Proof this device owns the identity (via platform attestation) replaces the secret — no old secret needed. Your nickname is prefilled.
+                      </Text>
+
+                      <NicknameInputField
+                       value={nickNameText}
+                       onChangeText={setNickNameText}
+                       disabled={false}
+                       theme={theme}
+                       errorMessage={errorsMap.get('nickName')}
+                       />
+
+                      <SecretInputField
+                       placeholder='New secret'
+                       value={secret}
+                       onChangeText={setSecret}
+                       showPassword={showPassword}
+                       setShowPassword={setShowPassword}
+                       theme={theme}
+                       />
+
+                      {secret.length > 0 && (
+                        <PasswordStrengthIndicator
+                         strength={strength}
+                         theme={theme}
+                         errorMessage={errorsMap.get('secret')}
+                         />
+                       )}
+
+                      <SecretInputField
+                       placeholder='Confirm secret'
+                       value={secretConfirm}
+                       onChangeText={setSecretConfirm}
+                       showPassword={showConfirmPassword}
+                       setShowPassword={setShowConfirmPassword}
+                       theme={theme}
+                       errorMessage={errorsMap.get('secretConfirm')}
+                       leftIconName='check-circle'
+                       />
+
+                      <Button
+                       title={isSubmitting ? 'Resetting...' : 'Reset Secret'}
+                       icon={
+                          <FontAwesome5
+                           name={isSubmitting ? 'hourglass' : 'unlock-alt'}                            iconStyle='regular'                           size={18}
+                           color='white'
+                           style={{ marginRight: 8 }}
+                           />
+                         }
+                       size='lg'
+                       buttonStyle={[styles.submitButton, !canSubmit && styles.submitButtonDisabled]}
+                       titleStyle={styles.submitButtonTitle}
+                       onPress={handleResetSubmit}
                        disabled={!canSubmit || isSubmitting}
                        loading={isSubmitting}
                        />
