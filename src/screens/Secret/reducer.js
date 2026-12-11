@@ -25,13 +25,11 @@ const REVOKE_DEVICE_ATTESTATION = gql`
 // neither required nor accepted — a live DeviceAttestations row for (uuid,
 // deviceUUIDHash) IS the authorization. nickName must match the row's registered
 // nick (case-insensitive, no rename semantics); on success the server replaced the
-// secret with the hash of newSecret and returns the same identity (uuid + nick).
+// secret with SHA-256(newSecret) and returns true. The new secret exists ONLY as
+// that server-side hash — nothing about it (or any row) comes back to the client.
 const RESET_SECRET = gql`
   mutation resetSecret($uuid: String!, $nickName: String!, $deviceUUID: String!, $platform: String!, $newSecret: String!) {
-    resetSecret(uuid: $uuid, nickName: $nickName, deviceUUID: $deviceUUID, platform: $platform, newSecret: $newSecret) {
-      uuid
-      nickName
-    }
+    resetSecret(uuid: $uuid, nickName: $nickName, deviceUUID: $deviceUUID, platform: $platform, newSecret: $newSecret)
   }
 `
 
@@ -235,6 +233,8 @@ async function recordMentionsOtherUuid (record, uuid) {
 // Forgotten-secret reset (plan-reset-secret-with-secret-param): the server authorizes
 // by the device's live attestation — no old secret anywhere in this flow. On success
 // the device KEEPS its identity (uuid, nick); the record for this identity survives.
+// The mutation returns Boolean! — the new secret is never sent back, only stored
+// server-side as a hash (decision renegotiated 2026-12-10).
 export async function resetSecret ({ uuid, nickName, secret, topOffset }) {
   try {
     const context = await getAttestationContext()
@@ -244,7 +244,7 @@ export async function resetSecret ({ uuid, nickName, secret, topOffset }) {
       throw new Error('This device cannot attest — secret reset is not available here')
     }
 
-    const resetResult = (
+    const authorized = (
       await CONST.gqlClient.mutate({
         mutation: RESET_SECRET,
         variables: {
@@ -257,25 +257,26 @@ export async function resetSecret ({ uuid, nickName, secret, topOffset }) {
       })
     ).data.resetSecret
 
-    // The schema returns Secret!: a missing payload means the gate did not pass —
-    // abort BEFORE any local mutation.
-    if (!resetResult || !resetResult.uuid) {
+    // Boolean! contract: a true payload is the only sign the gate passed and the
+    // secret was replaced — abort BEFORE any local mutation otherwise.
+    if (authorized !== true) {
       throw new Error('Server did not authorize the secret reset for this device')
     }
 
-    // Identity persists: echo the server's uuid + nick (no local abandon, no
-    // revoke — the attestation row is kept by design). The new secret is NOT
-    // persisted (decision 2026-12-10): nick+secret remain human-held.
-    await Promise.all([storeUUID(resetResult.uuid), storeNickName(resetResult.nickName)])
+    // Identity persists: the stored nick stays authoritative (the server matched
+    // it case-insensitively); re-pin both keys and keep the attestation record
+    // (no local abandon, no revoke — the row is kept by design). The new secret
+    // is NOT persisted (decision 2026-12-10): nick+secret remain human-held.
+    await Promise.all([storeUUID(uuid), storeNickName(nickName)])
 
     const storedRecord = await readStoredRecord()
-    if (await recordMentionsOtherUuid(storedRecord, resetResult.uuid)) {
+    if (await recordMentionsOtherUuid(storedRecord, uuid)) {
       await clearStoredRecord()
     }
 
     showSuccessToast('Secret reset.', { topOffset })
 
-    return resetResult
+    return { uuid, nickName }
   } catch (err11) {
     console.error({ err11 })
 

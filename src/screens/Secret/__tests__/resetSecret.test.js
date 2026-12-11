@@ -60,9 +60,8 @@ describe('resetSecret — forgotten-secret reset keeps the identity (RST-D)', ()
     SecureStore.getItemAsync.mockImplementation(defaultGetItem)
     deviceAttestation.getStoredDeviceUUID.mockImplementation(async () => 'device-uuid')
     deviceAttestation.getAttestationContext.mockResolvedValue({ platform: 'ios', deviceUUID: 'device-uuid' })
-    CONST.gqlClient.mutate.mockResolvedValue({
-      data: { resetSecret: { uuid: UUID, nickName: NICK } }
-    })
+    // Boolean! contract (renegotiated 2026-12-10): the mutation's whole response.
+    CONST.gqlClient.mutate.mockResolvedValue({ data: { resetSecret: true } })
   })
 
   const run = () =>
@@ -142,10 +141,15 @@ describe('resetSecret — forgotten-secret reset keeps the identity (RST-D)', ()
     expect(deleted).toHaveLength(0)
   })
 
-  it('throws without local mutation on a falsy or uuid-less payload', async () => {
-    CONST.gqlClient.mutate.mockResolvedValue({ data: { resetSecret: null } })
+  it('throws without local mutation unless the payload is exactly true', async () => {
+    // Boolean! contract: anything but literal true — null, false, or a row object
+    // (an older/incorrect response shape) — is a reject, never a success.
+    for (const payload of [null, false, { uuid: UUID, nickName: NICK }]) {
+      jest.clearAllMocks()
+      CONST.gqlClient.mutate.mockResolvedValue({ data: { resetSecret: payload } })
 
-    await expect(run()).rejects.toThrow('Server did not authorize')
+      await expect(run()).rejects.toThrow('Server did not authorize')
+    }
     expect(SecureStore.setItemAsync).not.toHaveBeenCalled()
     expect(deleted).toHaveLength(0)
   })
