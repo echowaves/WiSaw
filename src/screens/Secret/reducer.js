@@ -1,4 +1,4 @@
-import { showSuccessToast, showErrorToast, showInfoToast } from '../../utils/showToast'
+import { showSuccessToast, showErrorToast } from '../../utils/showToast'
 
 import { v4 as uuidv4 } from 'uuid'
 

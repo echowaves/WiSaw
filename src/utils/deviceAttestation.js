@@ -323,7 +323,11 @@ async function saveRecord (uuid, platform, proof, deviceUUID) {
 // testable without mounting the root layout. Fire-and-forget: attestAtLaunch never
 // throws; a failure simply retries at next launch.
 export function triggerLaunchAttestation (uuid) {
-  if (typeof uuid === 'string' && uuid !== '') void attestAtLaunch(uuid)
+  // attestAtLaunch never rejects; the catch keeps the fire-and-forget contract
+  // explicit (and satisfies no-void).
+  if (typeof uuid === 'string' && uuid !== '') {
+    attestAtLaunch(uuid).catch(() => {})
+  }
 }
 
 // A valid attestation for THIS identity is already recorded — skip until the

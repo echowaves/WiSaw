@@ -12,6 +12,7 @@ global.__DEV__ = false
 // The shared mock header (react-native, expo-secure-store, showToast, @apollo/client,
 // uuid, utils/deviceAttestation) lives here; requiring it registers those mocks.
 const { deleted } = require('../testUtils/secretMocks')
+const { resetIdentityStoreMocks, expectPersistedIdentity } = require('../testUtils/secretAssertions')
 
 jest.mock('../../../consts', () => ({
   UUID_KEY: 'uuid',
@@ -34,11 +35,11 @@ const runRegister = () =>
 
 describe('secret set paths — attestation reset', () => {
   beforeEach(() => {
-    deleted.length = 0
     jest.clearAllMocks()
+    // The shared reset re-arms the deleted log (the mock store pushes into it)
+    // and the passive spies the individual tests below override.
+    resetIdentityStoreMocks(deleted)
     SecureStore.deleteItemAsync.mockImplementation(async (key) => { deleted.push(key) })
-    SecureStore.getItemAsync.mockResolvedValue(null)
-    SecureStore.setItemAsync.mockResolvedValue(undefined)
   })
 
   // Detect the revoke mutation by its variables shape, not the tag's runtime
@@ -54,15 +55,11 @@ describe('secret set paths — attestation reset', () => {
 
     await runRegister()
 
-    expect(deleted).toContain(CONST.ATTESTATION_RECORD_KEY)
+    // The clear must not have displaced the identity persistence itself, and the
+    // record is cleared on register (an attach is an identity change).
+    expectPersistedIdentity(deleted, { uuid: UUID, nickName: 'ada', clearsRecord: true })
     // The enclave key id is not identity-bound and must survive.
     expect(deleted).not.toContain(CONST.ATTESTATION_KEY_ID_KEY)
-    // The clear must not have displaced the identity persistence itself.
-    expect(SecureStore.setItemAsync).toHaveBeenCalledWith(CONST.UUID_KEY, UUID)
-    expect(SecureStore.setItemAsync).toHaveBeenCalledWith(CONST.NICK_NAME_KEY, 'ada')
-    // The secret is NOT persisted (decision 2026-12-10): it remains human-held and
-    // user-typed when the identity moves to a new device.
-    expect(SecureStore.setItemAsync).not.toHaveBeenCalledWith(CONST.SECRET_KEY, expect.anything())
   })
 
   it('updateSecret persists the rotated identity but does NOT persist the secret nor touch the attestation record', async () => {
@@ -75,13 +72,9 @@ describe('secret set paths — attestation reset', () => {
 
     await updateSecret({ nickName: 'ada', oldSecret: 'old', secret: 'new', uuid: UUID, topOffset: 0 })
 
-    expect(deleted).not.toContain(CONST.ATTESTATION_RECORD_KEY)
+    // A rotation persists the identity but does NOT touch the attestation record.
+    expectPersistedIdentity(deleted, { uuid: UUID, nickName: 'ada', clearsRecord: false })
     expect(deleted).not.toContain(CONST.ATTESTATION_KEY_ID_KEY)
-    expect(SecureStore.setItemAsync).toHaveBeenCalledWith(CONST.UUID_KEY, UUID)
-    expect(SecureStore.setItemAsync).toHaveBeenCalledWith(CONST.NICK_NAME_KEY, 'ada')
-    // The rotated secret is NOT persisted (decision 2026-12-10): nick+secret remain
-    // human-held and user-typed when moving the identity to a new device.
-    expect(SecureStore.setItemAsync).not.toHaveBeenCalledWith(CONST.SECRET_KEY, expect.anything())
   })
 
   const OLD_UUID = '11111111-2222-4333-8444-555566667777'

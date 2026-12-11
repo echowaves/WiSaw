@@ -83,16 +83,32 @@ const LEGACY_64_HEX = 'ab'.repeat(32)
 
 let challengeCalls = []
 
+// A SecureStore read fixture: the given key map answers those keys, everything
+// else reads null. The launch flow keys its skip/migrate/mint decisions on these
+// reads, so most tests only vary one or two entries.
+const storeReads = (entries) => async (key) => {
+  if (key in entries) return entries[key]
+  return null
+}
+
+// The RN-1 legacy-carry-over fixture: the pre-rename key holds a valid
+// UUID-format value and the enclave key is present. Both RN-1 tests vary only
+// the write behaviour, so the read fixture is shared verbatim.
+const CARRIED_LEGACY_UUID = '1f2e3d4c-5b6a-4978-8a91-2b3c4d5e6f70'
+const carryOverReads = () => storeReads({
+  [CONST.LEGACY_DEVICE_ID_STRING_KEY]: CARRIED_LEGACY_UUID,
+  [CONST.ATTESTATION_KEY_ID_KEY]: 'stored-key-id'
+})
+
 beforeEach(() => {
   global.__ATTEST_SUPPORT = true
   global.__ATTEST_CPNO = '123456789'
   jest.clearAllMocks()
   challengeCalls = []
-  SecureStore.getItemAsync.mockImplementation(async (key) => {
-    if (key === CONST.ATTESTATION_RECORD_KEY) return null
-    if (key === CONST.ATTESTATION_KEY_ID_KEY) return 'stored-key-id'
-    return null
-  })
+  SecureStore.getItemAsync.mockImplementation(storeReads({
+    [CONST.ATTESTATION_RECORD_KEY]: null,
+    [CONST.ATTESTATION_KEY_ID_KEY]: 'stored-key-id'
+  }))
   AppIntegrity.attestKeyAsync.mockResolvedValue('fake-attestation')
   AppIntegrity.requestIntegrityCheckAsync.mockResolvedValue('fake-jwt')
   CONST.gqlClient.mutate.mockImplementation(async ({ variables }) => {
@@ -141,11 +157,10 @@ describe('attestAtLaunch — iOS', () => {
     // never re-minted, so the server row stays stable across relaunches.
     jest.clearAllMocks()
     challengeCalls = []
-    SecureStore.getItemAsync.mockImplementation(async (key) => {
-      if (key === CONST.DEVICE_UUID_KEY) return firstChallenge.deviceUUID
-      if (key === CONST.ATTESTATION_KEY_ID_KEY) return 'stored-key-id'
-      return null
-    })
+    SecureStore.getItemAsync.mockImplementation(storeReads({
+      [CONST.DEVICE_UUID_KEY]: firstChallenge.deviceUUID,
+      [CONST.ATTESTATION_KEY_ID_KEY]: 'stored-key-id'
+    }))
     await attestAtLaunch(UUID)
     expect(challengeCalls[0].deviceUUID).toBe(firstChallenge.deviceUUID)
   })
@@ -154,25 +169,20 @@ describe('attestAtLaunch — iOS', () => {
     // A device upgraded from the pre-rename build: the old key holds a valid
     // UUID-format value. Mint-once must carry it over untouched, write it under
     // the new key, and delete the old key.
-    const CARRIED = '1f2e3d4c-5b6a-4978-8a91-2b3c4d5e6f70'
-    SecureStore.getItemAsync.mockImplementation(async (key) => {
-      if (key === CONST.LEGACY_DEVICE_ID_STRING_KEY) return CARRIED
-      if (key === CONST.ATTESTATION_KEY_ID_KEY) return 'stored-key-id'
-      return null
-    })
+    SecureStore.getItemAsync.mockImplementation(carryOverReads())
 
     await attestAtLaunch(UUID)
 
     const [firstChallenge] = challengeCalls
-    expect(firstChallenge.deviceUUID).toBe(CARRIED)
-    expect(SecureStore.setItemAsync).toHaveBeenCalledWith(CONST.DEVICE_UUID_KEY, CARRIED)
+    expect(firstChallenge.deviceUUID).toBe(CARRIED_LEGACY_UUID)
+    expect(SecureStore.setItemAsync).toHaveBeenCalledWith(CONST.DEVICE_UUID_KEY, CARRIED_LEGACY_UUID)
     expect(SecureStore.deleteItemAsync).toHaveBeenCalledWith(CONST.LEGACY_DEVICE_ID_STRING_KEY)
     // What this pins: the carried value is written under the new key, the old
     // key is deleted, migrate-once reads the legacy key exactly once, and the
     // wire carries the carried value.
     const legacyReads = SecureStore.getItemAsync.mock.calls.filter(([key]) => key === CONST.LEGACY_DEVICE_ID_STRING_KEY)
     expect(legacyReads).toHaveLength(1)
-    expect(challengeCalls.every((vars) => vars.deviceUUID === CARRIED)).toBe(true)
+    expect(challengeCalls.every((vars) => vars.deviceUUID === CARRIED_LEGACY_UUID)).toBe(true)
   })
 
   it('attests with the carried legacy value when the new-key write fails and completes the migration next launch (RN-1 write-failure ordering)', async () => {
@@ -181,16 +191,11 @@ describe('attestAtLaunch — iOS', () => {
     // CARRIED value — a failed write must not destroy it with a fresh mint —
     // leave the legacy key in place, and the next launch (writes succeeding)
     // completes the migration.
-    const CARRIED = '1f2e3d4c-5b6a-4978-8a91-2b3c4d5e6f70'
-    SecureStore.getItemAsync.mockImplementation(async (key) => {
-      if (key === CONST.LEGACY_DEVICE_ID_STRING_KEY) return CARRIED
-      if (key === CONST.ATTESTATION_KEY_ID_KEY) return 'stored-key-id'
-      return null
-    })
+    SecureStore.getItemAsync.mockImplementation(carryOverReads())
     let failCarryOverWrite = true
     const originalSetItem = SecureStore.setItemAsync.getMockImplementation()
     SecureStore.setItemAsync.mockImplementation(async (key, value) => {
-      if (key === CONST.DEVICE_UUID_KEY && value === CARRIED && failCarryOverWrite) {
+      if (key === CONST.DEVICE_UUID_KEY && value === CARRIED_LEGACY_UUID && failCarryOverWrite) {
         failCarryOverWrite = false
         throw new Error('write failed once')
       }
@@ -201,7 +206,7 @@ describe('attestAtLaunch — iOS', () => {
 
     // The key assertion: a failed write did not destroy the carry-over.
     const [firstChallenge] = challengeCalls
-    expect(firstChallenge.deviceUUID).toBe(CARRIED)
+    expect(firstChallenge.deviceUUID).toBe(CARRIED_LEGACY_UUID)
     // The failed write must not delete the legacy key — the next launch needs
     // it to complete the migration (the delete is only reached after a
     // successful write).
@@ -212,8 +217,8 @@ describe('attestAtLaunch — iOS', () => {
     // completes under the new key and the stale legacy key is finally deleted.
     challengeCalls = []
     await attestAtLaunch(UUID)
-    expect(challengeCalls[0].deviceUUID).toBe(CARRIED)
-    expect(SecureStore.setItemAsync).toHaveBeenCalledWith(CONST.DEVICE_UUID_KEY, CARRIED)
+    expect(challengeCalls[0].deviceUUID).toBe(CARRIED_LEGACY_UUID)
+    expect(SecureStore.setItemAsync).toHaveBeenCalledWith(CONST.DEVICE_UUID_KEY, CARRIED_LEGACY_UUID)
     expect(SecureStore.deleteItemAsync).toHaveBeenCalledWith(CONST.LEGACY_DEVICE_ID_STRING_KEY)
   })
 
@@ -221,11 +226,10 @@ describe('attestAtLaunch — iOS', () => {
     // The pre-rename deviceIdString (64 hex chars) fails the client-side
     // UUID-format check: it is discarded and a fresh uuidv4 is minted under
     // the new key; the old key is deleted so the migration cannot repeat.
-    SecureStore.getItemAsync.mockImplementation(async (key) => {
-      if (key === CONST.LEGACY_DEVICE_ID_STRING_KEY) return LEGACY_64_HEX
-      if (key === CONST.ATTESTATION_KEY_ID_KEY) return 'stored-key-id'
-      return null
-    })
+    SecureStore.getItemAsync.mockImplementation(storeReads({
+      [CONST.LEGACY_DEVICE_ID_STRING_KEY]: LEGACY_64_HEX,
+      [CONST.ATTESTATION_KEY_ID_KEY]: 'stored-key-id'
+    }))
 
     await attestAtLaunch(UUID)
 
@@ -245,12 +249,11 @@ describe('attestAtLaunch — iOS', () => {
     // nick+secret are human-held and never read at launch (decision 2026-12-10):
     // a device that still has its attestation row re-attests without them, and
     // even stale stored values must not leak into the mutations.
-    SecureStore.getItemAsync.mockImplementation(async (key) => {
-      if (key === CONST.NICK_NAME_KEY) return 'ada'
-      if (key === CONST.SECRET_KEY) return 's3cret'
-      if (key === CONST.ATTESTATION_KEY_ID_KEY) return 'stored-key-id'
-      return null
-    })
+    SecureStore.getItemAsync.mockImplementation(storeReads({
+      [CONST.NICK_NAME_KEY]: 'ada',
+      [CONST.SECRET_KEY]: 's3cret',
+      [CONST.ATTESTATION_KEY_ID_KEY]: 'stored-key-id'
+    }))
     await attestAtLaunch(UUID)
     expect(challengeCalls[0].nickName).toBeNull()
     expect(challengeCalls[0].secret).toBeNull()
@@ -270,11 +273,10 @@ describe('attestAtLaunch — iOS', () => {
     const nodeCrypto = require('crypto')
     const realKeyId = nodeCrypto.createHash('sha256').update('golden-attestation-key-fixture').digest('base64')
     expect(realKeyId.length).toBe(44)
-    SecureStore.getItemAsync.mockImplementation(async (key) => {
-      if (key === CONST.ATTESTATION_RECORD_KEY) return null
-      if (key === CONST.ATTESTATION_KEY_ID_KEY) return realKeyId
-      return null
-    })
+    SecureStore.getItemAsync.mockImplementation(storeReads({
+      [CONST.ATTESTATION_RECORD_KEY]: null,
+      [CONST.ATTESTATION_KEY_ID_KEY]: realKeyId
+    }))
 
     await attestAtLaunch(UUID)
 
@@ -347,14 +349,19 @@ describe('attestAtLaunch — iOS', () => {
 })
 
 describe('attestAtLaunch — silent failure handling (B-3/B-4)', () => {
+  // Both cases fail at the record step; only the server's rejection shape
+  // differs (a thrown error vs a Boolean! false payload).
+  const recordOutcome = (recordResult) => async ({ variables }) => {
+    if ('attestation' in variables) {
+      if (recordResult instanceof Error) throw recordResult
+      return { data: { recordDeviceAttestation: recordResult } }
+    }
+    return { data: { getAttestationChallenge: NONCE } }
+  }
+
   it('never throws and clears the record when the server rejects the proof', async () => {
-    SecureStore.getItemAsync.mockImplementation(async (key) =>
-      key === CONST.ATTESTATION_RECORD_KEY ? null : 'stored-key-id'
-    )
-    CONST.gqlClient.mutate.mockImplementation(async ({ variables }) => {
-      if ('attestation' in variables) throw new Error('server rejected the attestation')
-      return { data: { getAttestationChallenge: NONCE } }
-    })
+    SecureStore.getItemAsync.mockImplementation(storeReads({ [CONST.ATTESTATION_KEY_ID_KEY]: 'stored-key-id' }))
+    CONST.gqlClient.mutate.mockImplementation(recordOutcome(new Error('server rejected the attestation')))
 
     await expect(attestAtLaunch(UUID)).resolves.toBeUndefined()
 
@@ -362,13 +369,8 @@ describe('attestAtLaunch — silent failure handling (B-3/B-4)', () => {
   })
 
   it('does not save the local record when the server soft-rejects with false', async () => {
-    SecureStore.getItemAsync.mockImplementation(async (key) =>
-      key === CONST.ATTESTATION_RECORD_KEY ? null : 'stored-key-id'
-    )
-    CONST.gqlClient.mutate.mockImplementation(async ({ variables }) => {
-      if ('attestation' in variables) return { data: { recordDeviceAttestation: false } }
-      return { data: { getAttestationChallenge: NONCE } }
-    })
+    SecureStore.getItemAsync.mockImplementation(storeReads({ [CONST.ATTESTATION_KEY_ID_KEY]: 'stored-key-id' }))
+    CONST.gqlClient.mutate.mockImplementation(recordOutcome(false))
 
     await expect(attestAtLaunch(UUID)).resolves.toBeUndefined()
 

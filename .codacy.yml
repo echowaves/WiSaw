@@ -16,3 +16,11 @@ exclude_paths:
 
 exclude_patterns:
   # - "**/package-lock.json"
+
+# Complexity thresholds live in Codacy's dashboard / CLI tool configs
+# (.codacy/tools-configs/lizard.yaml), which are remote-synced — do not hand-edit
+# them here. The repo's own ceiling is cyclomatic complexity 8 (see AGENTS.md);
+# Codacy's "Complexity increasing per file" is a per-file delta report, not a gate.
+# A branch is clean when no function exceeds CCN 8, verified locally with
+#   npx eslint --rule '{"complexity":["error",8]}' <files>
+# (radon does not parse JavaScript, so it cannot measure this repo).

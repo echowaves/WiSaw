@@ -57,6 +57,20 @@ const defaultMutate = CONST.gqlClient.mutate.getMockImplementation()
 
 const OLD_UUID = '8f2a1111-2222-4333-8444-555566667777'
 
+// The setItem spy's recorded call for a given key, or undefined when the key
+// was never written — the shape both the "wrote" and "did not write" assertions
+// below read through.
+const writeOf = (key) => SecureStore.setItemAsync.mock.calls.find(([written]) => written === key)
+
+// The "no server contact, local reset ran" pair: several tests reach the local
+// reset without a server round-trip (no stored uuid, or an unattestable device),
+// and each asserts the same two outcomes.
+const expectLocalResetWithoutServer = () => {
+  expect(CONST.gqlClient.mutate).not.toHaveBeenCalled()
+  expect(deleted).toContain(CONST.UUID_KEY)
+  expect(deleted).toContain(CONST.ATTESTATION_RECORD_KEY)
+}
+
 // The uuid read returns OLD_UUID once (for the revocation) and null afterwards,
 // so resetSecret's own getUUID() afterwards mints a fresh identity — mirroring
 // a real store where the delete removed the old uuid.
@@ -124,8 +138,7 @@ describe('resetSecret — attestation handling', () => {
 
     expect(deleted).toContain(CONST.UUID_KEY)
     expect(deleted).toContain(CONST.ATTESTATION_RECORD_KEY)
-    const uuidWrite = SecureStore.setItemAsync.mock.calls.find(([key]) => key === CONST.UUID_KEY)
-    expect(uuidWrite).toBeDefined()
+    expect(writeOf(CONST.UUID_KEY)).toBeDefined()
   })
 
   it('skips the revocation call when no old uuid is stored', async () => {
@@ -133,8 +146,7 @@ describe('resetSecret — attestation handling', () => {
 
     await resetSecret({ topOffset: 0 })
 
-    expect(CONST.gqlClient.mutate).not.toHaveBeenCalled()
-    expect(deleted).toContain(CONST.ATTESTATION_RECORD_KEY)
+    expectLocalResetWithoutServer()
   })
 
   it('aborts with no local mutation when the server rejects the gated reset', async () => {
@@ -154,8 +166,7 @@ describe('resetSecret — attestation handling', () => {
     // The gate aborted BEFORE the revoke and every local delete: identity intact.
     expect(events).not.toContain('revoke')
     expect(deleted).toHaveLength(0)
-    const uuidWrite = SecureStore.setItemAsync.mock.calls.find(([key]) => key === CONST.UUID_KEY)
-    expect(uuidWrite).toBeUndefined()
+    expect(writeOf(CONST.UUID_KEY)).toBeUndefined()
   })
 
   it('skips the gate and resets locally when the device cannot attest (no stored deviceUUID)', async () => {
@@ -164,15 +175,13 @@ describe('resetSecret — attestation handling', () => {
     await resetSecret({ topOffset: 0 })
 
     // No gate, no revoke (the revoke has the same prerequisite) — but the local reset ran.
-    expect(CONST.gqlClient.mutate).not.toHaveBeenCalled()
-    expect(deleted).toContain(CONST.UUID_KEY)
-    expect(deleted).toContain(CONST.ATTESTATION_RECORD_KEY)
+    expectLocalResetWithoutServer()
   })
 
   it('mints a fresh uuid after the reset', async () => {
     await resetSecret({ topOffset: 0 })
 
-    const uuidWrite = SecureStore.setItemAsync.mock.calls.find(([key]) => key === CONST.UUID_KEY)
+    const uuidWrite = writeOf(CONST.UUID_KEY)
     expect(uuidWrite).toBeDefined()
     expect(uuidWrite[1]).toMatch(/^[0-9a-f-]{36}$/)
   })
