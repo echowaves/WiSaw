@@ -6,10 +6,12 @@ parent: "initiative-attested-mutations"
 covers: [CAP-2]
 okrs: [OKR-3]
 invariants: [INV-3, INV-4]
-sources: []
+sources:
+  - _bmad-output/initiative-attested-mutations/initiative-attested-mutations.md
+  - _bmad-output/initiative-attested-mutations/tickets/epic-attestation-gate/design-per-mutation-proof-mechanism.md
 companions: []
 after: ["epic-attestation-gate"]
-refined: false
+refined: true
 risk: medium
 ---
 
@@ -27,7 +29,7 @@ Legitimate users never notice the gate: their photos, waves, comments, friendshi
 
 | ID | Measure | Baseline | Passable | Good | Excellent | How Measured | Owning Stories |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| OKR-3 | Legitimate attested device gate pass rate | N/A | > 95% | > 99% | 100% | Backend test suite + real-device acceptance | TBD |
+| OKR-3 | Legitimate attested device gate pass rate | N/A | > 95% | > 99% | 100% | Backend test suite + real-device acceptance | 1 |
 
 ## Invariants
 
@@ -36,7 +38,18 @@ Legitimate users never notice the gate: their photos, waves, comments, friendshi
 
 ## Requirements
 
-<!-- Settled when refined: E02-REQ-xx for REQ-04 plus the proof lifecycle (acquisition, refresh, absent-proof behavior on unsupported platforms). -->
+- **E02-REQ-01 — Central attachment:** WHEN the app issues a gated mutation, THEN the GraphQL client shall attach the stored deviceUUID to the mutation variables without user interaction.
+- **E02-REQ-02 — Gated-set alignment:** The attachment shall apply only to the 30 gated mutation names — AppSync rejects unknown arguments, so attaching to an exempt mutation would break it.
+- **E02-REQ-03 — Queue parity:** WHEN an offline-queued photo upload replays, THEN it shall carry the same deviceUUID attachment as an online mutation.
+- **E02-REQ-04 — deleteFriendship uuid:** WHEN the app deletes a friendship, THEN it shall send the acting uuid alongside the friendshipUuid (app half of the backend bug fix).
+- **E02-REQ-05 — Loud failures:** IF a gated mutation is rejected with the attestation error, THEN the app shall propagate it as a distinguishable failure, never swallow it silently.
+- **E02-REQ-06 — Graceful degrade:** IF no deviceUUID is stored, THEN the app shall issue the mutation unattached (the server rejects it distinguishably) without crashing or silently dropping the action.
+
+## Story Coverage Matrix
+
+| Story | Chunky Vertical Slice | Requirements Covered | Binding Invariants | OKRs Moved |
+| --- | --- | --- | --- | --- |
+| **1** | Every gated mutation the app issues carries its deviceUUID — link attachment, queue parity, friends_helper uuid, degrade path | E02-REQ-01..06 | INV-3, INV-4 | OKR-3 |
 
 ## Done when
 
