@@ -11,6 +11,7 @@ sources:
   - _bmad-output/initiative-feed-targeting-from-lists/plan-device-attestation-at-launch.md
 companions: []
 after: []
+status: in-progress
 # status: in-progress | done | dropped  (added when the first child starts)
 risk: high
 ---

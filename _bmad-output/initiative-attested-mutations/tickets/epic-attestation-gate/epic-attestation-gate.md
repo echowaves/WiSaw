@@ -10,6 +10,7 @@ sources:
   - _bmad-output/initiative-attested-mutations/initiative-attested-mutations.md
 companions: []
 after: []
+status: done
 refined: true
 risk: high
 ---
