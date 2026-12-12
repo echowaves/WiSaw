@@ -76,6 +76,30 @@ identity view of the Secret screen.
   Re-verify Identity with the real secret → Metro logs `Device attestation recorded for
   platform <os>`; `DeviceAttestations` gains a row.
 
+## Attestation contract confirmation (user-stated rule, 2026-12-11)
+
+User-restated contract, verified line-by-line against `_attestation.ts`
+`assertAttestationJoiningAllowed` in WiSaw.cdk:
+
+1. **Existing device, own row (case 1):** attests with only what is on the
+   device (uuid + deviceUUID); nick/secret are irrelevant to the pass.
+2. **Existing device, no row (pre-attestation identity):** no safe
+   credential-less path can exist — `verifyIdentity` (nick+secret → grant) or
+   detach is the only route. This plan's action is that route, surfaced in the UI.
+3. **Different deviceUUID, same registered uuid (case 2):** nick AND secret are
+   always expected; nick alone never satisfies `assertCredentialsMatch`.
+4. **The grant path is the sanctioned exception, transitively compliant:**
+   `DeviceJoinGrants` rows are created only by calls that presented nick+secret
+   (`registerSecret` join/create branch, `verifyIdentity`) — a join never
+   happens without credentials having been presented; the grant is a time-boxed
+   receipt of that presentation.
+5. **Client sends `nickName: null` although the nick is stored** (decision
+   2026-12-10: nick+secret human-held; the server has no pass-path using nick
+   alone). A "uuid + deviceUUID + nick" pass condition deliberately does not
+   exist — nick is quasi-public and accepting it would reopen the identity-
+   hijack vector. Attaching the stored nick to attest calls for audit/hint
+   purposes (no gate effect) remains an option, not implemented.
+
 ## Plan Change Log
 
 - 2026-12-11: plan created; implemented same session on `feat/device-bound-capture`.
