@@ -30,6 +30,10 @@ jest.mock('expo-storage', () => ({ Storage: { getItem: jest.fn(), setItem: jest.
 jest.mock('expo-file-system', () => ({ File: class {} }))
 jest.mock('react-native', () => ({ Image: { getSize: jest.fn() } }))
 jest.mock('../../../../utils/showToast', () => ({ showInfoToast: jest.fn(), showErrorToast: jest.fn() }))
+// Same rationale as photoUploadService.test.js: keep async-storage/expo-updates out.
+jest.mock('../../../../utils/attestationRecovery', () => ({
+  handleAttestationRejection: jest.fn(async () => true)
+}))
 
 const STORED_DEVICE_UUID = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee'
 

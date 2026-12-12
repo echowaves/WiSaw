@@ -111,8 +111,35 @@ function resolvePresentation (input) {
   return { errorValue, headline, shown, detailMessage }
 }
 
+/**
+ * Chokepoint for the attestation-rejection episode (story 1): while an episode
+ * is open, an error toast CARRYING the gate rejection is dropped — the episode
+ * toast fired centrally by utils/attestationRecovery already owns the screen.
+ * This check is single-sourced HERE (not in ./showToast), because 14 sites
+ * import this module directly. The recovery module's own toast opts out via
+ * skipEpisodeSuppression; the lazy require keeps the module free of a
+ * top-level import cycle, and any load failure degrades to "do not suppress"
+ * so a toast is never lost by accident.
+ */
+function isSuppressedByEpisode (messageOrOptions, input) {
+  if (input.skipEpisodeSuppression) return false
+  let recovery
+  try {
+    recovery = require('./attestationRecovery')
+  } catch (loadError) {
+    return false
+  }
+  if (typeof recovery?.isToastSuppressedByEpisode !== 'function') return false
+  // The rejection can travel as err, error, a `message` that IS the Error
+  // (the Photo reducer idiom), or a top-level Error argument.
+  const candidates = [input.err, input.error, input.message]
+  if (messageOrOptions instanceof Error) candidates.push(messageOrOptions)
+  return candidates.some((candidate) => recovery.isToastSuppressedByEpisode(candidate))
+}
+
 export default function showErrorToast (messageOrOptions, options) {
   const input = normalizeArgs(messageOrOptions, options)
+  if (isSuppressedByEpisode(messageOrOptions, input)) return
   const { errorValue, headline, shown, detailMessage } = resolvePresentation(input)
   const stack = toText(input.stack) || extractErrorStack(errorValue)
 
@@ -127,4 +154,3 @@ export default function showErrorToast (messageOrOptions, options) {
     props: { detail: { title: headline, message: detailMessage, stack } }
   })
 }
-

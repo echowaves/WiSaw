@@ -29,6 +29,12 @@ jest.mock('../../../../consts', () => ({
   },
   gqlClient: { query: jest.fn(), mutate: jest.fn() }
 }))
+// Same rationale as photoUploadService.test.js: keep async-storage/expo-updates
+// (ESM-only under jest) out of this suite; the recovery episode is tested in
+// src/utils/__tests__/attestationRecovery.test.js.
+jest.mock('../../../../utils/attestationRecovery', () => ({
+  handleAttestationRejection: jest.fn(async () => true)
+}))
 jest.mock('../../../../utils/showToast', () => ({
   showInfoToast: jest.fn(),
   showErrorToast: jest.fn()

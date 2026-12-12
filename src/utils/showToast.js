@@ -32,7 +32,9 @@ export default function showToast (messageOrOptions, options = {}) {
   const type = (asObject ? messageOrOptions.type : undefined) || options.type
   if (type === 'error') {
     // Every failure toast goes through showError so the reason is guaranteed
-    // and the detail payload is attached to this toast rather than shared state.
+    // and the detail payload is attached to this toast rather than shared
+    // state. Episode suppression is single-sourced inside showErrorToast,
+    // which is also what the direct importers use.
     const source = asObject ? { ...messageOrOptions, ...options } : { title: messageOrOptions, ...options }
     showError({ topOffset: DEFAULTS.topOffset, visibilityTime: ERROR_DEFAULTS.visibilityTime, ...source })
     return

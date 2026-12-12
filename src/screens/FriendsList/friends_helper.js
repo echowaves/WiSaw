@@ -3,6 +3,7 @@ import { gql } from '@apollo/client'
 import { Storage } from 'expo-storage'
 import * as SecureStore from 'expo-secure-store'
 import * as CONST from '../../consts'
+import { isAttestationRequiredError } from '../../utils/gatedMutationLink'
 // TODO: in 2028 cleanup migration logic from expo-starage to secure store, and only use secure store for friends list. This will simplify the code and reduce potential points of failure. For now, we have to support both due to existing users having data in expo-storage.
 export const testStorage = async () => {
   try {
@@ -287,6 +288,15 @@ export const removeFriend = async ({ uuid, friendshipUuid }) => {
     await deleteFriendship({ friendshipUuid, uuid })
     return true
   } catch (error) {
+    // Attestation rejections must NOT become `false`: the false-branch toast in
+    // FriendsList carries no err object, so the episode suppression in the toast
+    // layer could never recognize it. Rethrow so the screen's err-carrying catch
+    // handles it and the central episode toast stays the only one.
+    if (isAttestationRequiredError(error)) {
+      // eslint-disable-next-line no-console
+      console.error('Attestation rejection removing friend:', error)
+      throw error
+    }
     // eslint-disable-next-line no-console
     console.error('Error removing friend:', error)
     return false

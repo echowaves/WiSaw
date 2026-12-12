@@ -9,6 +9,13 @@
 import * as CONST from '../../../consts'
 import * as friendsHelper from '../friends_helper'
 
+const { ATTESTATION_REQUIRED_ERROR } = require('../../../utils/gatedMutationLink')
+
+const attestationRejection = () => Object.assign(
+  new Error(ATTESTATION_REQUIRED_ERROR),
+  { errors: [{ message: ATTESTATION_REQUIRED_ERROR }] }
+)
+
 jest.mock('expo-secure-store', () => ({
   getItemAsync: jest.fn(async () => null),
   setItemAsync: jest.fn(async () => {}),
@@ -54,5 +61,22 @@ describe('friends_helper.deleteFriendship', () => {
     expect(success).toBe(true)
     const { variables } = CONST.gqlClient.mutate.mock.calls[0][0]
     expect(variables).toEqual({ friendshipUuid: 'f-1', uuid: 'actor-uuid' })
+  })
+
+  test('attestation rejection propagates instead of becoming false (S-07)', async () => {
+    // The false-branch toast in FriendsList carries no err object, so an
+    // attestation rejection swallowed here could never be recognized (and
+    // suppressed) by the toast layer. removeFriend must rethrow it.
+    CONST.gqlClient.mutate.mockRejectedValue(attestationRejection())
+
+    await expect(friendsHelper.removeFriend({ uuid: 'actor-uuid', friendshipUuid: 'f-1' }))
+      .rejects.toThrow(ATTESTATION_REQUIRED_ERROR)
+  })
+
+  test('ordinary failures still become false', async () => {
+    CONST.gqlClient.mutate.mockRejectedValue(new Error('Network request failed'))
+
+    await expect(friendsHelper.removeFriend({ uuid: 'actor-uuid', friendshipUuid: 'f-1' }))
+      .resolves.toBe(false)
   })
 })

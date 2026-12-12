@@ -9,6 +9,8 @@ import { fetch } from 'expo/fetch'
 import { Image } from 'react-native'
 
 import { showInfoToast, showErrorToast } from '../../../utils/showToast'
+import { isAttestationRequiredError } from '../../../utils/gatedMutationLink'
+import { handleAttestationRejection } from '../../../utils/attestationRecovery'
 
 import { gql } from '@apollo/client'
 import { v4 as uuidv4 } from 'uuid'
@@ -846,6 +848,14 @@ export const processCompleteUpload = async ({ item, uuid, topOffset = 100, netAv
         processedItem = { ...processedItem, photo, photoId }
         await updateQueueItem(item, processedItem)
       } catch (photoGenError) {
+        // S-05/S-06: recognize the gate rejection BEFORE any generic toast —
+        // the episode owns the screen (variant C), the item stays queued, and
+        // the deterministic rejection gets no retry-style "delayed" follow-up.
+        if (isAttestationRequiredError(photoGenError)) {
+          await handleAttestationRejection(photoGenError, { variant: 'queue', topOffset })
+          console.error('Photo creation rejected by attestation gate; item stays queued:', photoGenError)
+          return null
+        }
         showErrorToast('Unable to create photo', { text2: photoGenError.message || `${photoGenError}`, err: photoGenError, visibilityTime: 4000, topOffset })
         console.error('Photo generation failed:', photoGenError)
 
@@ -890,6 +900,15 @@ export const processCompleteUpload = async ({ item, uuid, topOffset = 100, netAv
           })
         } catch (waveError) {
           console.error('Failed to add photo to wave:', waveError)
+          // S-07: addPhotoToWave is gated and the central recovery link has
+          // already fired the episode toast for this rejection — delegate to
+          // the handler so dedupe applies, and skip the site's own toast
+          // (the info toast is unsuppressable and would stack on the episode).
+          // Ordinary failures keep their info toast: the photo IS uploaded.
+          if (isAttestationRequiredError(waveError)) {
+            await handleAttestationRejection(waveError, { variant: 'queue', topOffset })
+            return enrichedPhoto
+          }
           showInfoToast('Warning', { text2: 'Photo uploaded but failed to add to wave.', topOffset })
         }
       }
@@ -900,6 +919,14 @@ export const processCompleteUpload = async ({ item, uuid, topOffset = 100, netAv
     showInfoToast('Upload is going slooooow...', { text2: 'Still trying to upload.', visibilityTime: 500, topOffset })
     return null
   } catch (error) {
+    // Same recognition point as the photoGenError catch, one level out: any
+    // attestation rejection surfacing here is the episode's, not a generic
+    // processing failure (the item is left queued by the contract below).
+    if (isAttestationRequiredError(error)) {
+      await handleAttestationRejection(error, { variant: 'queue', topOffset })
+      console.error('Complete upload rejected by attestation gate; item stays queued:', error)
+      return null
+    }
     console.error('Complete upload process error:', error)
     showErrorToast('Complete upload process error', { text2: error.message || `${error}`, err: error, topOffset })
 

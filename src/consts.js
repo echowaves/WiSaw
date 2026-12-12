@@ -6,6 +6,7 @@ import { setContext } from '@apollo/client/link/context'
 import { ApolloClient, HttpLink, InMemoryCache } from '@apollo/client'
 
 import { createDeviceUUIDLink } from './utils/gatedMutationLink'
+import { attestationRecoveryLink } from './utils/attestationRecovery'
 
 // import { getMainDefinition } from '@apollo/client/utilities'
 
@@ -177,7 +178,7 @@ const httpLink = new HttpLink({
 
 export const gqlClient = new ApolloClient({
   // link,
-  link: authLink.concat(deviceUUIDLink).concat(httpLink),
+  link: authLink.concat(deviceUUIDLink).concat(attestationRecoveryLink).concat(httpLink),
   cache: new InMemoryCache(),
   defaultOptions: {
     query: { fetchPolicy: 'no-cache' },
