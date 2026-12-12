@@ -38,7 +38,7 @@ Legitimate users never notice the gate: their photos, waves, comments, friendshi
 
 ## Requirements
 
-- **E02-REQ-01 — Central attachment:** WHEN the app issues a gated mutation, THEN the GraphQL client shall attach the stored deviceUUID to the mutation variables without user interaction.
+- **E02-REQ-01 (OKR-3) — Central attachment:** WHEN the app issues a gated mutation, THEN the GraphQL client shall attach the stored deviceUUID to the mutation variables without user interaction.
 - **E02-REQ-02 — Gated-set alignment:** The attachment shall apply only to the 30 gated mutation names — AppSync rejects unknown arguments, so attaching to an exempt mutation would break it.
 - **E02-REQ-03 — Queue parity:** WHEN an offline-queued photo upload replays, THEN it shall carry the same deviceUUID attachment as an online mutation.
 - **E02-REQ-04 — deleteFriendship uuid:** WHEN the app deletes a friendship, THEN it shall send the acting uuid alongside the friendshipUuid (app half of the backend bug fix).
