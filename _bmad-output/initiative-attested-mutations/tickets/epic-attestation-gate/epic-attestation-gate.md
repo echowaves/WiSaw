@@ -6,10 +6,11 @@ parent: "initiative-attested-mutations"
 covers: [CAP-1]
 okrs: [OKR-1, OKR-3]
 invariants: [INV-1, INV-2, INV-3, INV-5]
-sources: []
+sources:
+  - _bmad-output/initiative-attested-mutations/initiative-attested-mutations.md
 companions: []
 after: []
-refined: false
+refined: true
 risk: high
 ---
 
@@ -27,8 +28,8 @@ Spoofed or tampered clients can no longer modify backend state: every gated muta
 
 | ID | Measure | Baseline | Passable | Good | Excellent | How Measured | Owning Stories |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| OKR-1 | State mutations from unattested devices reach the backend | 100% accepted | 0% accepted | 0% accepted | 0% accepted | Backend test suite + production log audit after rollout | TBD |
-| OKR-3 | Legitimate attested device gate pass rate | N/A | > 95% | > 99% | 100% | Backend test suite + real-device acceptance | TBD |
+| OKR-1 | State mutations from unattested devices reach the backend | 100% accepted | 0% accepted | 0% accepted | 0% accepted | Backend test suite + production log audit after rollout | 2 |
+| OKR-3 | Legitimate attested device gate pass rate | N/A | > 95% | > 99% | 100% | Backend test suite + real-device acceptance | 2 |
 
 ## Invariants
 
@@ -39,7 +40,20 @@ Spoofed or tampered clients can no longer modify backend state: every gated muta
 
 ## Requirements
 
-<!-- Settled when refined: E01-REQ-xx for REQ-01, REQ-02, REQ-03, REQ-05, REQ-06 plus the mechanism's own failure paths. -->
+- **E01-REQ-01 — Gate covers every mutation:** WHEN a state-changing GraphQL mutation other than `revokeDeviceAttestation` arrives, THEN the backend shall verify a live device attestation proof before applying it.
+- **E01-REQ-02 — Proof binds device to identity (OKR-1):** WHEN a mutation presents a proof, THEN the backend shall verify it binds the presenting device to the acting identity's live attestation record.
+- **E01-REQ-03 — Mechanism is decided:** WHEN the proof mechanism is settled, THEN the design record shall pin the wire format, verification rule, freshness bound, and offline-queue behavior.
+- **E01-REQ-04 (OKR-1) — Rejection is distinguishable:** IF a gated mutation lacks a valid proof, THEN the backend shall reject it with an error distinguishable from ordinary mutation failures.
+- **E01-REQ-05 (OKR-3) — Attested devices pass:** WHEN an attested device presents a valid proof, THEN the backend shall accept its gated mutations.
+- **E01-REQ-06 — Revoke stays callable:** The backend shall execute `revokeDeviceAttestation` regardless of the caller's attestation state.
+- **E01-REQ-07 — Existing suites stay green:** WHEN gated mutations ship, THEN launch-attestation, join-grant, and gated-reset behavior shall stay compatible with the shipped suites.
+
+## Story Coverage Matrix
+
+| Story | Chunky Vertical Slice | Requirements Covered | Binding Invariants | OKRs Moved |
+| --- | --- | --- | --- | --- |
+| **1** | Spike — settled per-mutation proof mechanism (design record) | E01-REQ-03 | — | — |
+| **2** | Backend enforces the gate on every gated mutation | E01-REQ-01, E01-REQ-02, E01-REQ-04, E01-REQ-05, E01-REQ-06, E01-REQ-07 | INV-1, INV-2, INV-3, INV-5 | OKR-1, OKR-3 |
 
 ## Done when
 
@@ -65,6 +79,5 @@ Spoofed or tampered clients can no longer modify backend state: every gated muta
 
 ## Notes
 
-- Open question (arch, spike candidate): per-mutation proof mechanism — iOS stores an App Attest publicKey enabling per-mutation assertions; Android holds no row credential and Play Integrity is point-in-time; a server-issued post-attestation session ticket unifies both. This decision gates app-side wiring and must be settled before the first gate story is built.
-- Open question (arch): the offline photo upload queue posts photos captured earlier; any proof freshness bound must define what happens to queued uploads across re-attestation or revocation while offline.
 - Decision 2026-12-11: branch `feat/attested-mutations` cut from each repo's current main; hard-fail enforcement, no log-only phase.
+- Decision 2026-12-12: refined in this session (user chose in-session spike over a dedicated arch-epic chat); the proof-mechanism and offline-freshness questions are owned by spike 1 (E01-REQ-03) and no longer block refinement.
