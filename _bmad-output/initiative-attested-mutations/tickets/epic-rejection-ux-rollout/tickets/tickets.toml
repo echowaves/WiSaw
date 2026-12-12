@@ -1,0 +1,31 @@
+# Entries of epic-rejection-ux-rollout, in build order.
+
+[[entry]]
+id = 1
+type = "story"
+title = "A rejected gated action tells the user what happened and how it recovers"
+description = "When a gated mutation is rejected with \"Device attestation required\", the user sees one error toast naming the action-not-saved state and the recovery, and the app auto-relaunches to re-run launch attestation; queued offline uploads surface the rejection once and stay queued for replay after re-attestation."
+verify = "Jest proves the rejection maps to the settled toast + one auto-relaunch per episode on main flows (photo post, wave edit) and the queue path surfaces once without dropping the item; a real-device run against the gated backend completes the recovery end to end. Coverage: E03-REQ-01, E03-REQ-03, E03-REQ-05; OKR-2 (Passable via the hitl row); INV-3, INV-5."
+covers = ["E03-REQ-01", "E03-REQ-03", "E03-REQ-05"]
+okrs = ["OKR-2"]
+invariants = ["INV-3", "INV-5"]
+after = []
+hitl = true
+risk = "medium"
+context = ["src/utils/gatedMutationLink.js", "src/utils/deviceAttestation.js", "src/utils/showToast.js", "src/screens/PhotosList/upload/photoUploadService.js", "src/screens/PhotosList/upload/usePhotoUploader.js"]
+references = ["parent — _bmad-output/initiative-attested-mutations/tickets/epic-rejection-ux-rollout/epic-rejection-ux-rollout.md, Requirements", "architecture — _bmad-output/initiative-attested-mutations/tickets/epic-attestation-gate/design-per-mutation-proof-mechanism.md (offline queue: row check at upload time; rejection is E03's)", "source — src/utils/gatedMutationLink.js (ATTESTATION_REQUIRED_ERROR, isAttestationRequiredError — the 2.1 contract this epic consumes)"]
+
+[[entry]]
+id = 2
+type = "story"
+title = "The gated-backend rollout is written down and safe for legitimate devices"
+description = "The rollout plan sequences the backend gate after the proof-carrying app release with the stale-client story answered, and names the recovery path for pre-attestation identities, both informed by the 2026-12-11 incident record."
+verify = "The plan document states the deploy order (app release reaches users before the backend gate goes live), what happens to stale clients during the gap, and the stranded-identity recovery (verifyIdentity / detach-and-re-attach); no deploy is run — releases stay user-owned. Coverage: E03-REQ-02, E03-REQ-04; INV-5."
+covers = ["E03-REQ-02", "E03-REQ-04"]
+okrs = []
+invariants = ["INV-5"]
+after = []
+hitl = true
+risk = "low"
+context = ["../WiSaw.cdk/_bmad-output/incident-2026-12-11-launch-attestation-prod-outage.md", "_bmad-output/initiative-attested-mutations/tickets/epic-attestation-gate/design-per-mutation-proof-mechanism.md"]
+references = ["parent — _bmad-output/initiative-attested-mutations/tickets/epic-rejection-ux-rollout/epic-rejection-ux-rollout.md, Requirements", "incident — ../WiSaw.cdk/_bmad-output/incident-2026-12-11-launch-attestation-prod-outage.md, rollout safety constraint"]
