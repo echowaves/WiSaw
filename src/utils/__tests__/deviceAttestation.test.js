@@ -91,6 +91,9 @@ const storeReads = (entries) => async (key) => {
   return null
 }
 
+// The keys read from SecureStore during the run — the "never reads X" pins use it.
+const readKeysOf = () => SecureStore.getItemAsync.mock.calls.map(([key]) => key)
+
 // The RN-1 legacy-carry-over fixture: the pre-rename key holds a valid
 // UUID-format value and the enclave key is present. Both RN-1 tests vary only
 // the write behaviour, so the read fixture is shared verbatim.
@@ -245,24 +248,55 @@ describe('attestAtLaunch — iOS', () => {
     expect(SecureStore.deleteItemAsync).toHaveBeenCalledWith(CONST.LEGACY_DEVICE_ID_STRING_KEY)
   })
 
-  it('never attaches nickName+secret at launch, even if stored values exist (CLIENT-3 revised 2026-12-10)', async () => {
-    // nick+secret are human-held and never read at launch (decision 2026-12-10):
-    // a device that still has its attestation row re-attests without them, and
-    // even stale stored values must not leak into the mutations.
+  it('launch attestation carries the STORED nick on both calls, never a secret (CLIENT-3 revised 2026-12-11)', async () => {
+    // Credential contract (plan-attestation-nick-carrying): the device holds its nick
+    // but NEVER its secret. Launch attestation presents uuid + deviceUUID + the stored
+    // nick; SECRET_KEY is never read from storage — the only secret this flow ever
+    // sends is one handed to it in memory by the attach flow (pinned below).
     SecureStore.getItemAsync.mockImplementation(storeReads({
       [CONST.NICK_NAME_KEY]: 'ada',
       [CONST.SECRET_KEY]: 's3cret',
       [CONST.ATTESTATION_KEY_ID_KEY]: 'stored-key-id'
     }))
     await attestAtLaunch(UUID)
+    // Both server calls see the same single presentation (the gate runs at both).
+    expect(challengeCalls[0].nickName).toBe('ada')
+    expect(challengeCalls[0].secret).toBeNull()
+    expect(challengeCalls[1].nickName).toBe('ada')
+    expect(challengeCalls[1].secret).toBeNull()
+    // The nick is read (it rides along); the stored secret key NEVER is.
+    const readKeys = SecureStore.getItemAsync.mock.calls.map(([key]) => key)
+    expect(readKeys).toContain(CONST.NICK_NAME_KEY)
+    expect(readKeys).not.toContain(CONST.SECRET_KEY)
+  })
+
+  it('an anonymous device (no stored nick) presents null nickName on both calls', async () => {
+    // The default fixture has no NICK_NAME_KEY — a fresh identity attests with
+    // uuid + deviceUUID only.
+    await attestAtLaunch(UUID)
     expect(challengeCalls[0].nickName).toBeNull()
     expect(challengeCalls[0].secret).toBeNull()
     expect(challengeCalls[1].nickName).toBeNull()
     expect(challengeCalls[1].secret).toBeNull()
-    // The stored credential keys are never read on the launch path.
-    const readKeys = SecureStore.getItemAsync.mock.calls.map(([key]) => key)
-    expect(readKeys).not.toContain(CONST.NICK_NAME_KEY)
-    expect(readKeys).not.toContain(CONST.SECRET_KEY)
+  })
+
+  it('the attach flow presents the typed nick+secret on both calls (in memory only)', async () => {
+    // attestAtLaunch(uuid, presented) — the attach flow's immediate re-attestation.
+    // The presentation overrides the stored nick and carries the secret for this
+    // call only; nothing about it is persisted.
+    SecureStore.getItemAsync.mockImplementation(storeReads({
+      [CONST.NICK_NAME_KEY]: 'stored-nick',
+      [CONST.ATTESTATION_KEY_ID_KEY]: 'stored-key-id'
+    }))
+    await attestAtLaunch(UUID, { nickName: 'typed-nick', secret: 'typed-secret' })
+    expect(challengeCalls[0].nickName).toBe('typed-nick')
+    expect(challengeCalls[0].secret).toBe('typed-secret')
+    expect(challengeCalls[1].nickName).toBe('typed-nick')
+    expect(challengeCalls[1].secret).toBe('typed-secret')
+    // No secret is ever written to storage by the attestation flow.
+    const writtenKeys = SecureStore.setItemAsync.mock.calls.map(([key]) => key)
+    expect(writtenKeys).not.toContain(CONST.SECRET_KEY)
+    expect(readKeysOf()).not.toContain(CONST.SECRET_KEY)
   })
 
   it('sends the real-shape App Attest keyId verbatim — padded base64, never re-encoded', async () => {

@@ -107,7 +107,9 @@ describe('resetSecret — forgotten-secret reset keeps the identity (RST-D)', ()
     await run()
 
     expect(deleted).toContain(CONST.ATTESTATION_RECORD_KEY)
-    expect(deviceAttestation.attestAtLaunch).toHaveBeenCalledWith(UUID)
+    // The plain 2-arg contract: no presented credentials (the reset's re-attestation
+    // carries the stored nick automatically; the record's uuid already has a row).
+    expect(deviceAttestation.attestAtLaunch).toHaveBeenCalledWith(UUID, null)
     // No revoke — the authorization row is kept by design (already spent).
     const calls = CONST.gqlClient.mutate.mock.calls.map(([opts]) => opts)
     expect(calls.some((opts) => String(opts.mutation).includes('revokeDeviceAttestation'))).toBe(false)
@@ -205,8 +207,9 @@ describe('detachIdentity — local abandon unchanged (RST-E)', () => {
     await detachIdentity({ topOffset: 0 })
 
     // The record was deleted above, so attestAtLaunch (whose skip guards live in
-    // the real attestOnce) issues a fresh proof under the new identity now.
-    expect(deviceAttestation.attestAtLaunch).toHaveBeenCalledWith('9a8b7c6d-5e4f-4a3b-8c7d-6e5f4a3b2c1d')
+    // the real attestOnce) issues a fresh proof under the new identity now — the
+    // detach path presents nothing: the fresh identity is anonymous (no stored nick).
+    expect(deviceAttestation.attestAtLaunch).toHaveBeenCalledWith('9a8b7c6d-5e4f-4a3b-8c7d-6e5f4a3b2c1d', null)
     // Triggered after the deletes: the old record is already gone.
     expect(deleted).toContain(CONST.ATTESTATION_RECORD_KEY)
   })

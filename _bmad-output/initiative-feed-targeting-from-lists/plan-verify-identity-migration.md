@@ -78,6 +78,11 @@ identity view of the Secret screen.
 
 ## Attestation contract confirmation (user-stated rule, 2026-12-11)
 
+> **REVISED same day** by `plan-attestation-nick-carrying.md`: point 5 below ("client
+> sends nickName: null") was superseded — the client now carries the STORED nick on launch
+> attestation (the device holds the nick; only the secret is never stored), and the gate
+> honors a nick-only presentation for legacy identities. Points 1–4 stand.
+
 User-restated contract, verified line-by-line against `_attestation.ts`
 `assertAttestationJoiningAllowed` in WiSaw.cdk:
 

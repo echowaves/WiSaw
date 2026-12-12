@@ -16,8 +16,13 @@ import { getStoredDeviceUUID, clearStoredRecord, getAttestationContext, attestAt
 // launch. Fire-and-forget: attestAtLaunch never throws, never toasts, and its
 // in-flight dedup shares one run with a concurrent launch retry (IMM-6); the catch
 // keeps the contract fail-soft even if it ever did reject (IMM-1..3).
-function reattestNow (uuid) {
-  attestAtLaunch(uuid).catch(() => {})
+//
+// presented (plan-attestation-nick-carrying): { nickName, secret } — the attach flow
+// only. The values are the user's just-typed credentials, in memory for this call
+// alone; nothing is persisted. Other callers pass nothing: attestation then carries
+// the stored nick automatically (or none, for a fresh anonymous identity).
+function reattestNow (uuid, presented = null) {
+  attestAtLaunch(uuid, presented).catch(() => {})
 }
 
 // Per-device backend revocation (WiSaw.cdk): when this device abandons its identity
@@ -169,8 +174,10 @@ export async function registerSecret ({ secret, topOffset, nickName, uuid }) {
 
     // IMM-1: re-run the silent attestation for the returned uuid now — a joining
     // device holds only the short-lived grant until then (fail-soft; next launch
-    // retries if this fails).
-    reattestNow(returnedSecret.uuid)
+    // retries if this fails). The attach flow presents the typed nick+secret
+    // (contract: uuid + nickName + secret + deviceUUID during attach) — in memory
+    // for this call only; the secret is never persisted (decision 2026-12-10).
+    reattestNow(returnedSecret.uuid, { nickName, secret })
 
     showSuccessToast('Secret attached to this device.', { topOffset })
 

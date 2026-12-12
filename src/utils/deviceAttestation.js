@@ -10,14 +10,24 @@ import * as CONST from '../consts'
 // Launch device attestation: once per launch, prove to the backend that the app runs
 // on a genuine device (Apple App Attest on iOS, Google Play Integrity on Android).
 //
+// Credential contract (user-stated 2026-12-11, plan-attestation-nick-carrying): the
+// device holds its nick but NEVER its secret (human-held, not persisted). Launch
+// attestation carries uuid + deviceUUID + the STORED nick when the device has an
+// identity (null for anonymous devices); the attach flow alone presents the typed
+// nick+secret in memory for its immediate re-attestation. The server gate honors a
+// nick-only presentation for legacy (pre-migration) identities. SECRET_KEY is never
+// read from storage — the only secret this module ever sends is one handed to it in
+// memory by the attach flow.
+//
 // Silent by design (decision 2026-12-05): attestation failures never surface to the
 // user and never block the app — the record is only written after the server accepts
 // the proof, and any failure simply retries on next launch. Nothing else in the app
 // requires attestation yet; binding existing mutations to it is a later epic.
 
 // deviceUUID is the per-device identifier bound to the native proof (const comment has
-// the full contract). nickName/secret are sent only when THIS device joins an identity
-// another device registered; a fresh anonymous device sends neither.
+// the full contract). nickName rides along when the device holds one (stored, or typed
+// during attach); secret rides along ONLY during the attach flow's immediate
+// re-attestation (in memory, never persisted).
 const GET_ATTESTATION_CHALLENGE = gql`
   mutation GetAttestationChallenge($uuid: String!, $platform: String!, $deviceUUID: String!, $nickName: String, $secret: String) {
     getAttestationChallenge(uuid: $uuid, platform: $platform, deviceUUID: $deviceUUID, nickName: $nickName, secret: $secret)
@@ -215,10 +225,24 @@ export async function getAttestationContext () {
   return { platform, deviceUUID }
 }
 
-async function fetchChallenge (uuid, platform, deviceUUID) {
+// The device's stored nickName (contract: launch attestation carries it when the
+// device has an identity). Best-effort like getStoredDeviceUUID — a read failure
+// degrades to an anonymous presentation (nickName null), never to a crash.
+async function readStoredNickName () {
+  try {
+    const stored = await SecureStore.getItemAsync(CONST.NICK_NAME_KEY)
+    if (typeof stored === 'string' && stored !== '') return stored
+    return null
+  } catch (error) {
+    console.log('Stored nickName unreadable:', error?.message ?? error)
+    return null
+  }
+}
+
+async function fetchChallenge (uuid, platform, deviceUUID, nickName, secret) {
   const result = await CONST.gqlClient.mutate({
     mutation: GET_ATTESTATION_CHALLENGE,
-    variables: { uuid, platform, deviceUUID, nickName: null, secret: null }
+    variables: { uuid, platform, deviceUUID, nickName, secret }
   })
   const nonce = result?.data?.getAttestationChallenge
   if (!nonce || typeof nonce !== 'string') throw new Error('Challenge response missing nonce')
@@ -292,10 +316,10 @@ async function attestAndroid (nonce) {
   return { attestation: stringToBase64Url(token), keyId: null }
 }
 
-async function recordOnServer (uuid, platform, nonce, proof, deviceUUID) {
+async function recordOnServer (uuid, platform, nonce, proof, deviceUUID, nickName, secret) {
   const result = await CONST.gqlClient.mutate({
     mutation: RECORD_DEVICE_ATTESTATION,
-    variables: { uuid, platform, nonce, attestation: proof.attestation, keyId: proof.keyId, deviceUUID, nickName: null, secret: null }
+    variables: { uuid, platform, nonce, attestation: proof.attestation, keyId: proof.keyId, deviceUUID, nickName, secret }
   })
   // The schema returns Boolean!: a false (server-side soft reject) must NOT be
   // recorded locally — otherwise the client skips forever while the backend
@@ -359,7 +383,7 @@ async function isPlatformAttestationBlocked (platform) {
   return false
 }
 
-async function attestOnce (uuid) {
+async function attestOnce (uuid, presented) {
   const platform = currentPlatform()
   if (!platform) {
     console.log('Attestation skipped: unsupported platform', Platform.OS)
@@ -370,12 +394,20 @@ async function attestOnce (uuid) {
   if (await isPlatformAttestationBlocked(platform)) return
 
   const deviceUUID = await ensureDeviceUUID()
-  // nickName/secret are never persisted (decision 2026-12-10): a device that still
-  // holds its attestation row re-attests without credentials. Joining/rebuilding an
-  // identity on a fresh or trimmed device is the user-typed nick+secret's only role.
-  const nonce = await fetchChallenge(uuid, platform, deviceUUID)
+  // Credential contract (plan-attestation-nick-carrying): the attach flow hands in the
+  // just-typed nick+secret (in memory, never persisted); the launch path carries the
+  // STORED nick when the device has an identity and null when anonymous. The secret is
+  // never read from storage. Both server calls see the same single presentation — the
+  // gate runs at challenge AND record time.
+  const nickName =
+    typeof presented?.nickName === 'string' && presented.nickName !== ''
+      ? presented.nickName
+      : await readStoredNickName()
+  const secret =
+    typeof presented?.secret === 'string' && presented.secret !== '' ? presented.secret : null
+  const nonce = await fetchChallenge(uuid, platform, deviceUUID, nickName, secret)
   const proof = platform === 'ios' ? await attestIOS(nonce) : await attestAndroid(nonce)
-  await recordOnServer(uuid, platform, nonce, proof, deviceUUID)
+  await recordOnServer(uuid, platform, nonce, proof, deviceUUID, nickName, secret)
   await saveRecord(uuid, platform, proof, deviceUUID)
   console.log('Device attestation recorded for platform', platform)
 }
@@ -384,10 +416,19 @@ async function attestOnce (uuid) {
 // remount, dev reload) share one challenge instead of burning a second one.
 const inFlight = new Map()
 
-// Entry point called from app startup with the hydrated device uuid. Never throws,
+// Entry point called from app startup with the hydrated device uuid, and from the
+// attach flow's immediate re-attestation with the typed credentials. Never throws,
 // never toasts: on failure the record stays absent and the next launch tries again
 // (server-side nonce TTL makes retry-by-relaunch the only retry needed).
-export async function attestAtLaunch (uuid) {
+//
+// presented (optional): { nickName, secret } for the attach flow only — the secret is
+// in memory at that moment and is NEVER persisted or read back. The launch path
+// passes nothing: the stored nick rides along automatically (contract above).
+//
+// In-flight dedup stays keyed on uuid alone: a concurrent launch run may absorb an
+// attach trigger — acceptable, because the nick-only or grant path covers both
+// populations and the next launch retries any failure.
+export async function attestAtLaunch (uuid, presented = null) {
   if (!uuid) {
     console.log('Attestation skipped: no device uuid yet')
     return
@@ -397,7 +438,7 @@ export async function attestAtLaunch (uuid) {
 
   const run = (async () => {
     try {
-      await attestOnce(uuid)
+      await attestOnce(uuid, presented)
     } catch (error) {
       // A rejected proof usually means the stored key was superseded (reinstall, key
       // loss) — drop the record so the next launch regenerates and re-attests.

@@ -63,7 +63,7 @@ describe('secret set paths — attestation reset', () => {
     expect(deleted).not.toContain(CONST.ATTESTATION_KEY_ID_KEY)
   })
 
-  it('registerSecret re-attests immediately with the returned uuid (IMM-1)', async () => {
+  it('registerSecret re-attests immediately with the returned uuid AND the typed credentials (IMM-1)', async () => {
     CONST.gqlClient.mutate.mockResolvedValueOnce({
       data: { registerSecret: { uuid: UUID, nickName: 'ada' } }
     })
@@ -71,8 +71,10 @@ describe('secret set paths — attestation reset', () => {
     await runRegister()
 
     // The silent flow re-runs in the same session — a joining device must not sit
-    // on the 24h grant (or no row at all) until the next launch.
-    expect(deviceAttestation.attestAtLaunch).toHaveBeenCalledWith(UUID)
+    // on the 24h grant (or no row at all) until the next launch. The attach flow
+    // presents the typed nick+secret (plan-attestation-nick-carrying: uuid +
+    // nickName + secret + deviceUUID during attach) — in memory for this call only.
+    expect(deviceAttestation.attestAtLaunch).toHaveBeenCalledWith(UUID, { nickName: 'ada', secret: 's3cret' })
   })
 
   it('updateSecret persists the rotated identity but does NOT persist the secret nor touch the attestation record', async () => {

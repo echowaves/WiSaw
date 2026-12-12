@@ -73,7 +73,9 @@ describe('verifyIdentity — pre-attestation identity migration (VID-C)', () => 
     // Deterministic re-attestation: the stale record is cleared and the silent
     // flow re-runs in-session (the fresh grant carries it through gate case 2).
     expect(recordDeleted()).toBe(true)
-    expect(deviceAttestation.attestAtLaunch).toHaveBeenCalledWith(UUID)
+    // Plain 2-arg contract: the stored nick rides along automatically inside
+    // attestOnce; verifyIdentity itself presents no credentials to the re-attestation.
+    expect(deviceAttestation.attestAtLaunch).toHaveBeenCalledWith(UUID, null)
 
     // The identity is unchanged; nothing secret is persisted locally.
     expect(result).toEqual({ uuid: UUID, nickName: NICK })
