@@ -10,6 +10,8 @@ after: [1]
 refined: true
 hitl: false
 risk: high
+context:
+  - _bmad-output/initiative-attested-mutations/tickets/epic-attestation-gate/design-per-mutation-proof-mechanism.md
 ---
 
 # Backend enforces the gate on every gated mutation
@@ -55,5 +57,6 @@ Verify: The backend mocha suite alone demonstrates all four rows of the epic's D
 
 ## Notes
 
-- Waits on spike 1 because: the wire format and verification rule are the story's implementation contract.
-- Decision 2026-12-12: the gate is one shared guard helper invoked by every gated resolver (complexity-8 discipline), not per-controller copies.
+- Waits on spike 1 because: the wire format and verification rule are the story's implementation contract — settled 2026-12-12 (Option B, accepted); see References and the design record in `context:`.
+- Decision 2026-12-12: the gate is one shared guard helper invoked by every gated resolver (complexity-8 discipline), not per-controller copies. Landed as a single dispatcher enforcement point in `lambda-fns/index.ts` (WiSaw.cdk `b17d5e1`) — resolver signatures untouched.
+- Decision 2026-12-12: scope renegotiated with the user twice before building — final set 30 gated / 6 exempt of 36 (exemptions: revoke, both bootstrap attestation mutations, `_notifyPhotoUploadComplete`, `registerSecret`, `verifyIdentity`); `deleteFriendship` gained the missing `uuid: String!` (bug fix). Record of truth: `../WiSaw.cdk/_bmad-output/plan-attested-mutations-backend-gate.md` (Change Log).
