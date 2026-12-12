@@ -15,6 +15,9 @@ module.exports = {
     plugins: [
       // Branch removed - using native deep linking instead
       'expo-secure-store',
+      // App Attest capability for launch device attestation (@expo/app-integrity);
+      // the SDK 58 package ships no config plugin, so the entitlement is added here.
+      './plugins/with-app-attest-entitlement',
       'expo-router',
       // No background media playback in this app, so expo-audio's AudioControlsService
       // (foregroundServiceType="mediaPlayback") stays unregistered. That also drops the
@@ -57,7 +60,10 @@ module.exports = {
       API_URI: process.env.API_URI,
       REALTIME_API_URI: process.env.REALTIME_API_URI,
       API_KEY: process.env.API_KEY,
-      PRIVATE_IMG_HOST: process.env.PRIVATE_IMG_HOST
+      PRIVATE_IMG_HOST: process.env.PRIVATE_IMG_HOST,
+      // Public Google Cloud project number for Play Integrity token preparation
+      // (Android). Not a secret — but without it the app cannot attest on Android.
+      PLAY_CLOUD_PROJECT_NUMBER: process.env.PLAY_CLOUD_PROJECT_NUMBER
     },
     mods: {
       ios: {

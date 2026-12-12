@@ -71,6 +71,12 @@ export const getStyles = (theme) =>
     actionsContainer: {
       marginBottom: 24
     },
+    resetFormHint: {
+      fontSize: 14,
+      color: theme.TEXT_SECONDARY,
+      lineHeight: 20,
+      marginBottom: 16
+    },
     submitButton: {
       backgroundColor: CONST.MAIN_COLOR,
       borderRadius: 16,

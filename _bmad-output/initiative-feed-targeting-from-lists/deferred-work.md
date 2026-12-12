@@ -1,0 +1,24 @@
+# Deferred work
+
+- source_plan: `_bmad-output/initiative-feed-targeting-from-lists/plan-device-attestation-at-launch.md`
+  summary: RESOLVED 2026-12-06 — confirmed: `require('node-app-attest')` resolves on Node v22.23.5 and the full attestation suite (23 tests, incl. the real-require env-guard smoke test) passes under `npx node@22`. The `engines: >=24` declaration is over-conservative; no action needed.
+  evidence: The package declares `engines.node >=24` and is ESM-only (`require`d lazily from CommonJS), while every resolver Lambda runs `NODEJS_22_X` (lib/resources/lambdas.ts). Indirect evidence says it works — its deps (asn1js, pkijs, cbor2) all declare `>=22.12`/`>=22`, there is no top-level await in its src, `require(esm)` is unflagged since Node 22.12, and it uses only `node:crypto` APIs present on 22 — but nothing was run on Node 22 (local node is 24). Settling it: run `npm test` (or just tests/device-attestation.js) under Node 22 via nvm/docker, or canary-deploy one Lambda and check the lazy `require` resolves; if it fails, pin an older node-app-attest or raise the Lambda runtime.
+## Deferred from: code review of plan-device-attestation-at-launch (2026-12-06)
+
+- ~~The iOS App Attest entitlement plugin writes `development` unconditionally~~ — RESOLVED 2026-12-06: Apple's entitlement reference (com.apple.developer.devicecheck.appattest-environment) states distributed builds ignore the entitlement and use production; the unconditional `development` value is safe. No canary needed.
+- No `docs/specs/<feature>/spec.md` behavior spec exists for device attestation (challenge TTL, single-use semantics, silent-failure contract, base64 wire encoding, entitlement pairing). Pre-existing convention gap, not caused by this change.
+
+## Deferred from: bmad-build review of plan-attestation-reset-on-secret-change (2026-12-06)
+
+- source_plan: `_bmad-output/initiative-feed-targeting-from-lists/plan-attestation-reset-on-secret-change.md`
+  summary: `revokeDeviceAttestation` deletes any uuid's attestation rows with the uuid as the sole credential (no device proof or auth); consistent with the existing attestation mutations' trust model, but a dedicated auth/proof design pass should revisit all three mutations together.
+  evidence: `../WiSaw.cdk/lambda-fns/controllers/attestation/revokeDeviceAttestation.ts` validates only uuid format; any caller knowing a uuid can revoke its attestation. Low harm today (forces re-attestation, none of the mutations are yet bound to anything else), deferred rather than patched because the fix (proof-of-device or auth on a destructive mutation) is a design decision beyond this change's scope.
+- source_plan: `_bmad-output/initiative-feed-targeting-from-lists/plan-attestation-reset-on-secret-change.md`
+  summary: From the motivating bmad-review, unfixed by design: write-once attestation record has no expiry/re-validation (a later-degraded device skips forever), no `isSupported` guard on the Android pre-flight, hand-rolled base64url/UTF-8 encoders untested against the backend decoder for edge inputs, enclave-key-id linkability across reset is undocumented, `PLAY_CLOUD_PROJECT_NUMBER` falsy-default can silently disable Android attestation in unsourced builds.
+  evidence: adversarial/edge-case-hunter findings 5-14 of the 2026-12-06 review of `feat/device-bound-capture`; each is a real behavior gap but orthogonal to the set/reset directive this plan implemented, and several are deliberate silent-by-design trade-offs from the original plan.
+
+## Deferred from: bmad-build review of plan-attestation-join-and-gated-reset (2026-12-10)
+
+- source_plan: `_bmad-output/initiative-feed-targeting-from-lists/plan-attestation-join-and-gated-reset.md`
+  summary: AGENTS.md `bmad:context` block still describes secret reset without the new server-side `resetSecret` attestation gate; refresh it (via bmad-project-context) once the backend half of plan-attestation-join-and-gated-reset lands in WiSaw.cdk.
+  evidence: Quick-lens review pass 1, deferred per step-04 rules (fix edits an agent-context file, and the block is refresh-managed); the gate is only authoritative once the backend `resetSecret` mutation ships, so the app-side note would describe a half-shipped invariant until then.

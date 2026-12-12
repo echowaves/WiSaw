@@ -1,0 +1,93 @@
+# Demo transcript — app-side attestation tests (2026-12-06)
+
+Command: npx jest --watchman=false --verbose src/utils/__tests__/deviceAttestation.test.js src/screens/Secret/__tests__/resetSecret.test.js
+Result: 16/16 passed (2 suites). The runtime log lines below are the app's own console output while each matrix path executed:
+
+| Runtime line | Matrix path proven |
+|---|---|
+| 'Device attestation recorded for platform ios' ×3 | B-1 happy path (iOS), B-5 regen-then-record, post-reset re-attest |
+| 'Attestation skipped: App Attest unavailable on this device' | B-3 unsupported/simulator bypass |
+| 'Attestation key superseded, regenerating once' | B-5 reinstall/key-loss single regen |
+| 'Device attestation deferred to next launch: server rejected the attestation' | B-4 silent failure + record clear |
+| 'Attestation skipped: no device uuid yet' ×2 | uuid-hydration no-op (startup gate) |
+| 'Device attestation recorded for platform android' | B-1 Android happy path (real-digest hash, provider-prep ordering, base64url wire) |
+| 'Attestation skipped: Play Integrity cloud project number not configured' | misconfigured-build bypass, zero challenges burned |
+| 'Device attestation deferred to next launch: SERVICE_NOT_AVAILABLE' | Play-less device fails pre-flight, pre-challenge |
+| resetSecret suite | identity reset deletes record, keeps enclave keyId, mints fresh uuid |
+
+----- raw output -----
+
+Determining test suites to run...[999D[K[999D[K[999D[K  console.log
+    Device attestation recorded for platform ios
+
+      at log (src/utils/deviceAttestation.js:227:11)
+
+[999D[K  console.log
+    Device attestation recorded for platform ios
+
+      at log (src/utils/deviceAttestation.js:227:11)
+
+[999D[K  console.log
+    Device attestation recorded for platform ios
+
+      at log (src/utils/deviceAttestation.js:227:11)
+
+[999D[K  console.log
+    Attestation skipped: App Attest unavailable on this device
+
+      at log (src/utils/deviceAttestation.js:207:13)
+
+[999D[K  console.log
+    Attestation key superseded, regenerating once
+
+      at log (src/utils/deviceAttestation.js:113:13)
+          at Generator.throw (<anonymous>)
+
+[999D[K  console.log
+    Device attestation recorded for platform ios
+
+      at log (src/utils/deviceAttestation.js:227:11)
+
+[999D[K  console.log
+    Device attestation deferred to next launch: server rejected the attestation
+
+      at log (src/utils/deviceAttestation.js:243:13)
+          at Generator.throw (<anonymous>)
+
+[999D[K  console.log
+    Attestation skipped: no device uuid yet
+
+      at log (src/utils/deviceAttestation.js:235:13)
+
+[999D[K  console.log
+    Attestation skipped: no device uuid yet
+
+      at log (src/utils/deviceAttestation.js:235:13)
+
+[999D[K  console.log
+    Device attestation recorded for platform android
+
+      at log (src/utils/deviceAttestation.js:227:11)
+
+[999D[K  console.log
+    Attestation skipped: Play Integrity cloud project number not configured
+
+      at log (src/utils/deviceAttestation.js:217:15)
+
+[999D[K  console.log
+    Device attestation deferred to next launch: SERVICE_NOT_AVAILABLE
+
+      at log (src/utils/deviceAttestation.js:243:13)
+          at Generator.throw (<anonymous>)
+
+[999D[K  console.log
+    Device attestation recorded for platform ios
+
+      at log (src/utils/deviceAttestation.js:227:11)
+
+[?2026h[?2026l[999D[KTest Suites: 2 passed, 2 total
+Tests:       16 passed, 16 total
+Snapshots:   0 total
+Time:        0.174 s, estimated 1 s
+Ran all test suites matching src/utils/__tests__/deviceAttestation.test.js|src/screens/Secret/__tests__/resetSecret.test.js.
+[?2026h[?2026l\[1G[0K

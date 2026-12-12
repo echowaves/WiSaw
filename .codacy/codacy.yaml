@@ -1,7 +1,7 @@
 runtimes:
     - java@17.0.10
-   - java@17.0.10
     - python@3.11.11
+    - node@22.23.4
 tools:
     - eslint@8.57.0
     - trivy@0.66.0

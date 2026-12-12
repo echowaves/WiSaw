@@ -3,7 +3,7 @@ title: 'Tap a photo in a wave or friend list → open its feed, expand it, scrol
 type: 'feature'
 ticket: ''
 created: '2026-12-01'
-status: 'built'
+status: 'done'
 baseline_revision: 'ad30f5cd42cbf524bc4636d99ae8e59edc551177'
 route: 'full'
 route_source: 'pinned'

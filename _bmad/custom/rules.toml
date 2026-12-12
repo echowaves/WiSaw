@@ -1,0 +1,28 @@
+# Cross-skill rules for WiSaw (team, committed).
+
+# Branch discipline for big changes + backend branch pairing.
+# Applies to the build workflow.
+[[rules]]
+id = "branch-big-changes"
+match = "bmad-build"
+surface = "workflow"
+
+[rules.workflow]
+persistent_facts = [
+  "A big change starts on a feature branch: create feat/<slug> in this repo before writing code and never commit feature work directly to main.",
+  "If the change requires backend work, create a matching feature branch feat/<slug> in ../WiSaw.cdk too, and every backend work item (prompt, ticket, plan entry) names that branch.",
+  "In each repo a change touches, keep the BMad record in that repo current: update its _bmad-output/ plans and specs for the work done there, and update the bmad:context block of its AGENTS.md so it reflects the branch and any cross-repo contract work.",
+]
+
+# Same rule on Amelia's agent surface.
+[[rules]]
+id = "branch-big-changes-dev-agent"
+match = "bmad-agent-dev"
+surface = "agent"
+
+[rules.agent]
+persistent_facts = [
+  "A big change starts on a feature branch: create feat/<slug> in this repo before writing code and never commit feature work directly to main.",
+  "If the change requires backend work, create a matching feature branch feat/<slug> in ../WiSaw.cdk too, and every backend work item (prompt, ticket, plan entry) names that branch.",
+  "In each repo a change touches, keep the BMad record in that repo current: update its _bmad-output/ plans and specs for the work done there, and update the bmad:context block of its AGENTS.md so it reflects the branch and any cross-repo contract work.",
+]

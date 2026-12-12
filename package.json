@@ -1,8 +1,8 @@
 {
   "name": "wisaw",
-  "version": "7.6.4",
-  "buildNumber": "750",
-  "versionCode": 750,
+  "version": "7.6.5",
+  "buildNumber": "751",
+  "versionCode": 751,
   "author": "Echowaves Corp.",
   "license": "MIT",
   "main": "expo-router/entry",
@@ -38,6 +38,7 @@
   },
   "dependencies": {
     "@apollo/client": "4.3.8",
+    "@expo/app-integrity": "~58.0.2",
     "@expo/metro-runtime": "~58.0.17",
     "@openspacelabs/react-native-zoomable-view": "2.4.2",
     "@react-native-async-storage/async-storage": "3.1.1",

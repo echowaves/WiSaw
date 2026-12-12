@@ -1,0 +1,65 @@
+sequenceDiagram
+    autonumber
+    box The app — WiSaw, feat/device-bound-capture
+    participant CAP as Camera capture
+    participant QUEUE as Offline queue
+    participant CRED as deviceCredential.js — NEW
+    participant PIPE as Upload pipeline
+    end
+    box The backend — WiSaw.cdk, feat/device-bound-capture
+    participant GATE as createPhoto gate — NEW
+    participant BYTES as captureRecord.ts — NEW
+    end
+    box Data
+    participant DS as DeviceSecrets — NEW table
+    participant PH as Photos
+    participant CN as CaptureNonces — NEW table
+    end
+
+    Note over CAP,CRED: Phase 1 — mint the secret once, at Secret-screen init, never inside an upload
+
+    PIPE->>CRED: ensureDeviceSecret, on app start
+    CRED->>CRED: 32 random bytes; read-only afterwards, mint or read but never both in one path
+
+    Note over CAP,QUEUE: Phase 2 — sign at capture time; the record then survives any offline period unchanged
+
+    CAP->>QUEUE: enqueueCapture with the raw picker asset
+    QUEUE->>CRED: getStoredDeviceSecret — aborts the enqueue if there is none
+    QUEUE->>QUEUE: copy the camera temp file to a durable photoId.src, so OS eviction cannot take it
+    QUEUE->>CRED: hashPhotoFile over those durable bytes
+    CRED-->>QUEUE: photoHash
+    QUEUE->>CRED: signCaptureRecord over photoId, nonce, capturedAt, photoHash, type
+    Note right of CRED: hand-rolled HMAC-SHA256 over a fixed-key-order JSON string
+    CRED-->>QUEUE: hmac
+    QUEUE->>QUEUE: queue the record as-is; nothing re-signs it later
+
+    Note over PIPE,CN: Phase 3 — present the record; the server verifies before anything is written or billed
+
+    PIPE->>PIPE: refuse an item with no record, or a photoId that does not agree with the queue item
+    PIPE->>CRED: ensureDeviceSecretRegistered, lazily, at this device's first upload
+    CRED->>GATE: registerDeviceSecret — upserts the anchor under the claimed uuid
+    GATE->>DS: writes the secret, key case-folded
+    GATE-->>CRED: the uuid only; the secret is write-only and never logged
+    PIPE->>CRED: verifyCaptureRecord against the current secret — queue hygiene, not a trust boundary
+    Note right of CRED: a mismatch throws STALE_CAPTURE_RECORD, so the item is classified unrecoverable instead of blocking the queue forever
+    PIPE->>GATE: createPhoto with the four required capture args
+
+    GATE->>GATE: assertValidUuid, connect — then the gate, ahead of abuse check, geocoder and every insert
+    GATE->>DS: look the anchor up by the claimed uuid
+    DS-->>GATE: secret bytes, or no row — no row is a refusal, never a skip
+    GATE->>BYTES: buildCaptureRecord — validate the wire values before any comparison
+    BYTES-->>GATE: a record, or null, which the caller turns into a refusal
+    GATE->>BYTES: verifyCaptureHmac over the bytes it rebuilds from that record
+    Note right of BYTES: the server half of the same contract, compared with timingSafeEqual
+    BYTES-->>GATE: true, or false which is a refusal
+    GATE->>CN: has this nonce already bought a photo
+    CN-->>GATE: yes, so hand back the existing row only when this uuid owns it and it is still active
+
+    Note over GATE,CN: only now does billed or durable work happen
+
+    GATE->>GATE: count abuse reports, then reverse geocode
+    GATE->>PH: insert the photo row
+    GATE->>CN: insert the nonce in the SAME statement, as two data-modifying CTEs
+    Note right of GATE: one implicit transaction — a violation on either side rolls back both, with no BEGIN to abandon
+    PH-->>GATE: the row
+    GATE-->>PIPE: the photo, the same shape it got before this change

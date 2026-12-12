@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Codebase research: device credential stack</title>
+<style>
+  :root { --accent:#3b6ea5; --ok:#2e7d32; --warn:#b26a00; --bg:#ffffff; --fg:#1a1a1a; --muted:#5f6368; --card:#f6f8fa; --border:#d0d7de; }
+  @media (prefers-color-scheme: dark) {
+    :root { --accent:#7aa7d7; --ok:#81c784; --warn:#ffb74d; --bg:#0d1117; --fg:#e6edf3; --muted:#8b949e; --card:#161b22; --border:#30363d; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; background:var(--bg); color:var(--fg); line-height:1.55; }
+  .wrap { display:flex; max-width:1200px; margin:0 auto; gap:2rem; padding:1.5rem; }
+  nav.toc { position:sticky; top:1.5rem; align-self:flex-start; flex:0 0 230px; font-size:.85rem; }
+  nav.toc a { display:block; color:var(--muted); text-decoration:none; padding:.25rem 0; }
+  nav.toc a:hover { color:var(--accent); }
+  main { flex:1; min-width:0; }
+  header.hero { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:1.25rem 1.5rem; margin-bottom:1.5rem; }
+  header.hero h1 { margin:.1rem 0 .4rem; font-size:1.5rem; }
+  .meta { font-size:.8rem; color:var(--muted); display:flex; flex-wrap:wrap; gap:.5rem 1.25rem; }
+  .summary { background:var(--card); border-left:4px solid var(--accent); border-radius:6px; padding:1rem 1.25rem; margin-bottom:1.5rem; }
+  section { margin-bottom:2rem; }
+  h2 { font-size:1.15rem; border-bottom:1px solid var(--border); padding-bottom:.3rem; }
+  h3 { font-size:1rem; margin-bottom:.3rem; }
+  code { background:var(--card); border:1px solid var(--border); border-radius:4px; padding:.05rem .3rem; font-size:.85em; word-break:break-all; }
+  ul { padding-left:1.2rem; }
+  li { margin-bottom:.35rem; }
+  .badge { display:inline-block; font-size:.7rem; font-weight:600; border-radius:999px; padding:.1rem .55rem; margin-left:.4rem; vertical-align:middle; border:1.5px solid; }
+  .badge.verified { color:var(--ok); border-color:var(--ok); }
+  .badge.disputed { color:var(--warn); border-color:var(--warn); background:color-mix(in srgb, var(--warn) 12%, transparent); }
+  .cite { color:var(--muted); font-size:.8rem; }
+  .callout { border:1.5px solid var(--warn); border-radius:8px; padding:.75rem 1rem; margin:.75rem 0; background:color-mix(in srgb, var(--warn) 8%, transparent); }
+  .callout.ok { border-color:var(--ok); background:color-mix(in srgb, var(--ok) 8%, transparent); }
+  table { border-collapse:collapse; width:100%; font-size:.85rem; }
+  th, td { border:1px solid var(--border); padding:.4rem .6rem; text-align:left; vertical-align:top; }
+  th { background:var(--card); }
+  @media (max-width:800px) { .wrap { flex-direction:column; } nav.toc { position:static; flex:none; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav class="toc">
+  <strong>Contents</strong>
+  <a href="#summary">Executive summary</a>
+  <a href="#q1">1. Credential lifecycle (app)</a>
+  <a href="#q2">2. Senders &amp; failure modes</a>
+  <a href="#q3">3. Test coverage</a>
+  <a href="#q4">4. Backend verify &amp; enforce</a>
+  <a href="#q5">5. UUID dependents (backend)</a>
+  <a href="#q6">6. Why it's this way</a>
+  <a href="#meeting">Where the answers meet</a>
+  <a href="#contrary">Contrary evidence</a>
+  <a href="#decisions">Decisions found</a>
+  <a href="#ledger">Claims ledger</a>
+</nav>
+<main>
+<header class="hero">
+  <h1>Codebase research: device credential stack</h1>
+  <div class="meta">
+    <span><strong>Type:</strong> codebase</span>
+    <span><strong>Repos:</strong> WiSaw @ 7266cfbf · WiSaw.cdk @ c58493c</span>
+    <span><strong>Branch:</strong> feat/device-bound-capture</span>
+    <span><strong>Status:</strong> complete</span>
+    <span><strong>Validation:</strong> normal</span>
+    <span><strong>Claims:</strong> 12 verified · 2 disputed (corrected)</span>
+    <span><strong>Date:</strong> 2026-12-05</span>
+  </div>
+</header>
+
+<div class="summary" id="summary">
+  <h2 style="border:none;margin-top:0">Executive summary</h2>
+  <p>The WiSaw device-bound capture stack has two halves that must agree byte for byte: the app signs a canonical capture record with a per-device secret held in SecureStore (minted once at app start, registered lazily at first upload), and the backend rebuilds the same bytes and verifies an HMAC against the secret stored in the plaintext-TEXT <code>DeviceSecrets</code> table. Enforcement on <code>createPhoto</code> is unconditional and non-null at the schema level; testing is thorough at the unit and controller level in both repos, offline.</p>
+  <p>The load-bearing fact for the launch decision: <strong>the device uuid is not a capture-specific identifier — it is the de-facto account identity for the entire backend</strong> (Secrets PK, wave membership/roles/bans, friendships, watchers, comments, reports, feeds), claimed by every client and authorized only by an API key. The capture stack is the <em>smallest</em> uuid-dependent surface. Whatever replaces or wraps the capture anchor, the uuid-as-identity question is system-wide.</p>
+  <p>History: the client-chosen uuid dates to Dec 2018 in the app (~8 years before the 2026 gate) and was deliberately not promoted to trust; the plaintext secret is a design necessity (HMAC keys can't be one-way hashed) though no commit records it as a decision; hardware attestation ("Option B") was deferred as a stated, recorded scope decision when the gate landed.</p>
+</div>
+
+<section id="q1">
+  <h2>1. How the app mints, stores, registers, and uses the credential</h2>
+  <ul>
+    <li>32-byte random secret, base64, stored in SecureStore under <code>wisaw_device_secret</code>; reads are strictly read-only and never mint. <span class="cite">src/utils/deviceCredential.js:207-220, :194-205 (ensureDeviceSecret / getStoredDeviceSecret) @ 7266cfbf</span><span class="badge verified">verified</span></li>
+    <li>Only minting entry points: app start and the Secret screen; failures log/toast but never block startup or mint inside the upload path. <span class="cite">app/_layout.tsx:213-220; src/screens/Secret/index.js:164-173 @ 7266cfbf</span></li>
+    <li>Registration is lazy at first upload; the SecureStore flag holds <code>uuid:base64(sha256(secret))</code>, so a re-minted secret or a new uuid forces exactly one re-registration. <span class="cite">photoUploadService.js:956-963; deviceCredential.js:260-299 @ 7266cfbf</span><span class="badge verified">verified</span></li>
+    <li>Signing happens at queue time: secret read → durable copy → SHA-256 photo hash → uuidv4 nonce → HMAC over fixed-key-order JSON; the record rides on the queue entry. <span class="cite">photoUploadService.js:504-595 (queueFileForUpload) @ 7266cfbf</span><span class="badge verified">verified</span></li>
+    <li>At upload, the app re-verifies locally (<code>STALE_CAPTURE_RECORD</code> on mismatch) and presents <code>captureNonce/captureCapturedAt/capturePhotoHash/captureHmac</code>. <span class="cite">photoUploadService.js:720-827 @ 7266cfbf</span></li>
+  </ul>
+</section>
+
+<section id="q2">
+  <h2>2. Which code paths send the uuid or the signed record; failure modes</h2>
+  <ul>
+    <li>Signed capture record: exactly one sender — the <code>createPhoto</code> mutation in <code>generatePhoto</code>. <span class="cite">photoUploadService.js:772-827 @ 7266cfbf</span><span class="badge verified">verified</span></li>
+    <li>Device secret: exactly one sender — <code>registerDeviceSecret(uuid, secret)</code>, one production call site. <span class="cite">deviceCredential.js:284-293; photoUploadService.js:960 @ 7266cfbf</span><span class="badge verified">verified</span></li>
+    <li>Bare uuid (identity variable only): ~30+ GraphQL call sites across Waves (20 ops), Photo (7), FriendsList, Secret, Feedback, and the upload service; no other code touches the secret or the record. <span class="cite">see document §2 @ 7266cfbf</span></li>
+    <li>Failure modes are deliberately differentiated: missing record and stale record are unrecoverable; missing secret at upload keeps the item queued; "unregistered device" clears the flag and retries; identity reset keeps the secret, replaces the uuid, and forces re-registration. <span class="cite">photoUploadService.js:929-1029; Secret/reducer.js:117-136 @ 7266cfbf</span><span class="badge verified">verified</span></li>
+  </ul>
+</section>
+
+<section id="q3">
+  <h2>3. How the flows are tested today</h2>
+  <ul>
+    <li>WiSaw: 21 unit tests pin the byte contract (RFC 4231 vectors, canonical bytes, tamper) plus 15 queue-flow tests; run via <code>npx jest --watchman=false</code> (no test script/config). <span class="cite">deviceCredential.test.js; captureRecord.test.js @ 7266cfbf</span></li>
+    <li>WiSaw gaps: <code>resetSecret</code> and the identity-change bus have zero tests; the Secret screen has no <code>__tests__</code>. <span class="badge verified">verified</span></li>
+    <li>WiSaw.cdk: <code>npm test</code> (mocha + ts-node) runs <code>tests/device-bound-capture.js</code> — ~730 lines, controller-level with a regex-stubbed psql; covers the cross-repo byte contract, ~25 <code>createPhoto</code> gating cases, and <code>registerDeviceSecret</code>. Not end-to-end against a live DB. <span class="cite">tests/device-bound-capture.js:60-80, :147-167, :243, :308-326, :622-641 @ c58493c</span><span class="badge verified">verified</span></li>
+  </ul>
+</section>
+
+<section id="q4">
+  <h2>4. How the backend stores, verifies, and enforces the capture record</h2>
+  <ul>
+    <li>Secret upserted into <code>DeviceSecrets</code> keyed by lowercased uuid; write-only. Table: uuid TEXT PK, secret plaintext TEXT, no encryption at rest; rollback hazard documented in the migration. <span class="cite">registerDeviceSecret.ts:13-44; migrations/20261204120000:18-48 @ c58493c</span><span class="badge verified">verified</span></li>
+    <li>Verification: strict base64 secret (exactly 32 bytes) → rebuild canonical bytes → HMAC-SHA256 + <code>timingSafeEqual</code>; ordered rejections: unregistered → malformed → signature mismatch. <span class="cite">captureRecord.ts:44-121; create.ts:65-102 @ c58493c</span></li>
+    <li>Enforcement is unconditional: non-null capture args in the schema, <code>_createVerified</code> verifies before any write, nonce replay gated by a unique PK with atomic photo+nonce insert; abuse-ban check runs after HMAC. <span class="cite">schema.graphql:399-409; create.ts:104-199, :247-292 @ c58493c</span><span class="badge verified">verified</span></li>
+    <li>Not implemented: freshness window on <code>capturedAt</code>, secret expiry, device revocation, nonce pruning, per-mutation auth (API-key only). <span class="cite">create.ts:84-102; app-sync.ts:16-23; 20261204120001:29-31 @ c58493c</span><span class="badge verified">verified</span></li>
+  </ul>
+</section>
+
+<section id="q5">
+  <h2>5. What depends on the device uuid beyond capture verification</h2>
+  <ul>
+    <li>Capture-related: <code>DeviceSecrets</code> (anchor), <code>CaptureNonces</code> (uuid-anchored only via the verifying secret), <code>Photos.uuid</code> (attribution + idempotency + ban count).</li>
+    <li>Not capture-related — uuid is account identity: <code>Secrets</code> PK (login), <code>WaveUsers</code>/<code>WaveMember</code> membership &amp; roles, <code>WaveBans</code>, <code>Friendships.uuid1/uuid2</code>, Watchers, Comments, AbuseReports, ContactForms, <code>Waves.createdBy</code>; 57 <code>uuid: String!</code> fields in the schema; 53 controllers call <code>assertValidUuid</code>; auth is API-key only, so every uuid is client-claimed. <span class="cite">schema.graphql:166-171; app-sync.ts:16-23; see document §5 @ c58493c</span><span class="badge verified">verified</span> <span class="badge disputed">disputed → corrected</span></li>
+    <li><strong>Consequence recorded:</strong> if the uuid stopped being capture's anchor, capture loses one lookup; if it stopped being identity at all, friendships, wave roles/bans, Secrets login, watchers, comments, reports, feeds, and the ban count all lose their basis.</li>
+  </ul>
+</section>
+
+<section id="q6">
+  <h2>6. Why the design is this way (history)</h2>
+  <ul>
+    <li>Client-chosen uuid origin: 868560b9 "wiring placeholders for uuid" (WiSaw, Dec 2018) — ~8 years before the gate; backend adopted it on Photos in dae3543 (2021). The gate explicitly refused to promote it: "the client-claimed uuid stays an idempotency key and earns no trust" (145ca00 body). <span class="badge disputed">disputed → corrected: "~5 years" applied only to the 2021 backend adoption; 9813eb5 is weak uuid evidence</span></li>
+    <li>TEXT PK: a documented, deliberate departure from the migration instructions (opaque client-generated device id). Plaintext secret: no recorded rationale — inference is that an HMAC key cannot be one-way hashed (contrast the 2021 Secrets flow, which hashes). <span class="badge verified">verified</span></li>
+    <li>Attestation deferral: 145ca00's body files "Option B attestation… as deferred work"; 58113b4 kept refusal-reason logging because the recorded Option B trigger "depends on being able to see" it (<code>_logOutcome</code>, create.ts:199-212). 584b263 records that surrounding gaps need decisions, not patches. <span class="badge verified">verified</span> <span class="badge disputed">disputed → corrected: anchor lines and the 584b263 scope noted</span></li>
+    <li>No ADR covers any of this; both device-bound-capture PRs (WiSaw #65, WiSaw.cdk #19) are open with empty bodies.</li>
+  </ul>
+</section>
+
+<section id="meeting">
+  <h2>Where the answers meet</h2>
+  <ul>
+    <li><strong>The canonical-bytes contract</strong> is rebuilt independently on both sides and pinned by tests on both sides — a record-shape change must land in both repos plus both test suites.</li>
+    <li><strong>The registration-flag lifecycle</strong> (uuid:fingerprint marker) is what makes identity reset and server "unregistered device" refusals converge on exactly one re-registration.</li>
+    <li><strong>uuid-as-idempotency-key</strong> is one uuid doing four jobs in <code>create.ts</code> (anchor lookup, row attribution, replay ownership, ban count) while both repos' comments declare it earns no trust.</li>
+  </ul>
+</section>
+
+<section id="contrary">
+  <h2>Contrary evidence &amp; corrections</h2>
+  <div class="callout"><strong>Refuted during analysis:</strong> the locator's two bare-uuid sites in <code>src/utils/photoListHelpers.js</code> do not exist — the file contains zero occurrences of "uuid" at 7266cfbf.</div>
+  <div class="callout"><strong>Ref [12] disputed on a name:</strong> the GraphQL schema type for wave membership is <code>WaveMember</code> (uuid at schema.graphql:166-171), not <code>WaveUsers</code>; the migration table name <code>WaveUsers</code> is correct. Substance holds.</div>
+  <div class="callout"><strong>Ref [13] disputed on timing/citation:</strong> the app-side uuid origin (Dec 2018) predates the gate by ~8 years, not ~5; only the 2021 backend adoption is ~5. 9813eb5 (Secrets by nickName/secret) is weak as device-identity evidence.</div>
+  <div class="callout"><strong>Ref [14] wording corrected:</strong> the <code>_logOutcome</code> anchor is create.ts:199-212 (not 210-216); the Option B trigger record lives in an excluded backlog file, and the logging comment says the trigger "depends on being able to see" refusals; 584b263 doesn't name Option B.</div>
+</section>
+
+<section id="decisions">
+  <h2>Decisions found</h2>
+  <div class="callout ok"><strong>Proposed ADR (awaiting the user's answer):</strong> Ship device-bound capture on a device-held software secret, deferring hardware attestation ("Option B"), with the deferral trigger recorded in refusal logging. Introduced by 445ea055 (WiSaw) and 145ca00 (WiSaw.cdk), both 2026-12-04; hardened by 58113b4 and 2c5e9c9c (2026-12-05). Meets the bar: hard to reverse (installed devices carry the anchor), surprising without context (the uuid looks like identity but is deliberately not), a real trade-off (software anchor over hardware attestation, trigger recorded). Proposed path: <code>../WiSaw.cdk/docs/decisions/adr-device-bound-capture-software-anchor.md</code>.</div>
+</section>
+
+<section id="ledger">
+  <h2>Claims ledger summary</h2>
+  <table>
+    <tr><th>Ref</th><th>Claim (short)</th><th>Verdict</th></tr>
+    <tr><td>1–7</td><td>App-side: mint, read-only reads, lazy registration, queue-time signing, sole senders, identity reset</td><td><span class="badge verified">verified ×7</span></td></tr>
+    <tr><td>8–11</td><td>Backend: write-only upsert, plaintext TEXT + rollback hazard, unconditional enforcement, no freshness/revocation/prune</td><td><span class="badge verified">verified ×4</span></td></tr>
+    <tr><td>12</td><td>uuid-as-identity across schema; API-key-only auth</td><td><span class="badge disputed">disputed → corrected (WaveMember)</span></td></tr>
+    <tr><td>13</td><td>uuid predates gate; deliberately not promoted to trust</td><td><span class="badge disputed">disputed → corrected (timing)</span></td></tr>
+    <tr><td>14</td><td>Option B deferred as stated decision; trigger in refusal logging</td><td><span class="badge verified">verified (wording corrected)</span></td></tr>
+  </table>
+  <p class="cite">Full ledger: claims.md (34 entries). Anchors re-ran clean per repo; citations check ok.</p>
+</section>
+
+</main>
+</div>
+</body>
+</html>

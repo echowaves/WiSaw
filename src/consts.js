@@ -10,7 +10,7 @@ import { ApolloClient, HttpLink, InMemoryCache } from '@apollo/client'
 import Constants from 'expo-constants'
 import { Alert } from 'react-native'
 
-export const { API_URI, API_KEY, PRIVATE_IMG_HOST } = Constants.expoConfig.extra
+export const { API_URI, API_KEY, PRIVATE_IMG_HOST, PLAY_CLOUD_PROJECT_NUMBER } = Constants.expoConfig.extra
 
 // Startup diagnostic: detect missing API configuration early
 if (!API_URI || !API_KEY) {
@@ -29,6 +29,35 @@ if (!API_URI || !API_KEY) {
 // these are not the sensitive keys, just identifiers
 export const UUID_KEY = 'wisaw_device_uuid'
 export const NICK_NAME_KEY = 'wisaw_nick_name'
+
+// The per-device deviceUUID: a uuidv4 minted once on first app open and never changed on
+// that device. It is the only identifier bound to the native attestation proof; the
+// backend validates its UUID format and stores its SHA-256 hash as the unique key of
+// DeviceAttestations. Survives secret resets on purpose — it identifies the device, not
+// the identity. The distinct key name avoids colliding with UUID_KEY above, which holds
+// the identity uuid and is rewritten by the secret set/reset paths.
+export const DEVICE_UUID_KEY = 'wisaw_device_uuid_v4'
+
+// Pre-rename storage key (the old per-device deviceIdString, a 64-hex string). Only the
+// deviceUUID migration read below still looks at it; a carried-over value must pass the
+// UUID-format check, otherwise it is discarded. Can be dropped in a later cleanup once
+// every install has migrated.
+export const LEGACY_DEVICE_ID_STRING_KEY = 'wisaw_device_id_string'
+
+// Legacy key for the identity secret (decision 2026-12-10): nick+secret are human-held and
+// are no longer persisted. The detach path still deletes this key so a pre-2026-12-10
+// device that has the old persisted secret erases it when the identity is abandoned.
+// The literal is the SecureStore key NAME, not a credential — no secret value is
+// hardcoded anywhere (Codacy hard-coded-password false positive).
+// codacy-bad-smell
+export const SECRET_KEY = 'wisaw_secret'
+
+// Launch device attestation (Apple App Attest / Google Play Integrity). The record key
+// holds a plain { uuid, platform, keyId, attestedAt } marker in SecureStore — no secret
+// material. The uuid field is load-bearing: attestOnce's skip check compares it, so a
+// record never matches a different identity.
+export const ATTESTATION_RECORD_KEY = 'wisaw_attestation_record'
+export const ATTESTATION_KEY_ID_KEY = 'wisaw_attestation_key_id'
 
 export const HOST = 'https://api.wisaw.com'
 // export const HOST = "https://testapi.wisaw.com"
