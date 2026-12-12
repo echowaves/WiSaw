@@ -156,7 +156,7 @@ const FriendDetail = () => {
       `Are you sure you want to remove ${friendName}?`,
       async () => {
         try {
-          await friendsHelper.deleteFriendship({ friendshipUuid })
+          await friendsHelper.deleteFriendship({ friendshipUuid, uuid })
           showSuccessToast('Friend removed', { topOffset: toastTopOffset })
           router.back()
         } catch (error) {

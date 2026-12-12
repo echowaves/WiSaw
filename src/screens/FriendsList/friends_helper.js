@@ -77,7 +77,7 @@ export const addFriendshipLocally = async ({ friendshipUuid, contactName }) => {
   }
 }
 
-export const deleteFriendship = async ({ friendshipUuid }) => {
+export const deleteFriendship = async ({ friendshipUuid, uuid }) => {
   // cleanup local contact from both stores
   const key = `${CONST.FRIENDSHIP_PREFIX}${friendshipUuid}`
   try {
@@ -94,12 +94,16 @@ export const deleteFriendship = async ({ friendshipUuid }) => {
   const { deleteFriendship: deleteFriendshipResult } = (
     await CONST.gqlClient.mutate({
       mutation: gql`
-        mutation deleteFriendship($friendshipUuid: String!) {
-          deleteFriendship(friendshipUuid: $friendshipUuid)
+        mutation deleteFriendship($friendshipUuid: String!, $uuid: String!) {
+          deleteFriendship(friendshipUuid: $friendshipUuid, uuid: $uuid)
         }
       `,
       variables: {
-        friendshipUuid
+        friendshipUuid,
+        // `uuid` is the acting identity (distinct from the deviceUUID the link
+        // attaches); the schema requires it on every mutation since the
+        // 2026-12-12 backend bug fix.
+        uuid
       }
     })
   ).data
@@ -280,7 +284,7 @@ export const getEnhancedListOfFriendships = async ({ uuid }) => {
 // Function to remove a friend (wrapper around deleteFriendship)
 export const removeFriend = async ({ uuid, friendshipUuid }) => {
   try {
-    await deleteFriendship({ friendshipUuid })
+    await deleteFriendship({ friendshipUuid, uuid })
     return true
   } catch (error) {
     // eslint-disable-next-line no-console
