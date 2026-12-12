@@ -117,6 +117,7 @@ context:
 
 ## Plan Change Log
 
+- 2026-12-12 (walkthrough follow-up, user-directed fix): a queue-origin `addPhotoToWave` rejection displayed the link's variant-A copy ("Not saved") although the photo WAS uploaded — the link's observer fires before the queue's catch and the episode dedupe made the site's variant-C arg inert. Added `deferredToast` to `handleAttestationRejection` (episode/ladder/relaunch unchanged, no second toast) and the wave-add site now keeps its accurate info copy for attestation rejections. Two tests added; full suite green except the pre-existing queueWriteLock baseline failure. Chosen over a link-level skip because `addPhotoToWave` has six call sites outside the queue that rely on link coverage.
 ## Review Triage Log
 
 - Pass 1 (quick lens), finding 1 — suppression gap: `Photo/reducer.js` (and 13 other files) import the underlying `utils/showErrorToast.js` directly, which has no episode suppression, so a gated rejection there fires the central episode toast AND a generic toast (S-01/S-07 violated; the plan's Implementation Notes claim was false). Verdict: **medium** — verified at src/components/Photo/reducer.js:2 and in utils/showErrorToast.js (no suppression anywhere); 14 direct importers found by grep. Route: **patch** — smallest fix is one suppression check in the underlying module that every error toast funnels through; no public surface added.

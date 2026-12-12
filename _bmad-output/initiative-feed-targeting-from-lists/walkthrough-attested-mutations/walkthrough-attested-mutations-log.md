@@ -1,0 +1,48 @@
+# Review log: feat/attested-mutations walkthrough (WiSaw + WiSaw.cdk)
+
+Target: feat/attested-mutations — WiSaw efb9c01d..679d5002; WiSaw.cdk b17d5e1, abaa8e1
+
+## 1 — orientation — target survey
+
+Session: e1156934-a5f7-4a85-ade7-aee775b1105f · Timestamp: 2026-12-12T17:45:00-05:00
+
+- Action: Enumerated both branches; read backend gate implementation in full (_gate.ts, index.ts dispatcher diff, delete.ts diff, abaa8e1 hardening).
+- Result: User's confirmation request answered — the gate IS a real implementation (dispatcher enforcement point + guard + deleteFriendship resolver fix), resolvers deliberately untouched per recorded deviation (WiSaw 823a94e6). No findings yet.
+- Evidence: WiSaw.cdk lambda-fns/controllers/attestation/_gate.ts; lambda-fns/index.ts ~413; tests/mutation-attestation-gate.js 14/14 run on checkout.
+- Open: User confirmation of Block 1.
+
+## 2 — Block 1 — Second opinion move
+
+Session: e1156934-a5f7-4a85-ade7-aee775b1105f · Timestamp: 2026-12-12T17:52:00-05:00
+
+- Action: Fresh subagent (no session context) audited both repos against the implementation claim; host verified its two open caveats: CDK resolver mapping covers all 36 schema mutations (lib/resources/resolvers.ts, cross-checked against schema) and traceWrap rethrows.
+- Result: Claim HOLDS on all 5 questions. Caveats surfaced, none blocking: (1) deleteFriendship uuid: String! breaks old deployed clients until app release — already the rollout plan's one-window rule; (2) psql.connect() failure inside the gate throws a raw connection error, not the distinguishable message (fail-closed); (3) enforcement completeness rests on the handler-set-vs-schema test pin + CDK mapping (both verified equal, 36/36). Disposition: recorded; no code changes from this move.
+- Evidence: subagent report (file:line per question); lib/resources/resolvers.ts 36 Mutation mappings == schema 36; tests 14/14.
+- Open: Block 1 user confirmation still pending.
+
+## 3 — Block 2 — Draw move
+
+Session: e1156934-a5f7-4a85-ade7-aee775b1105f · Timestamp: 2026-12-12T17:55:00-05:00
+
+- Action: Drew a sequence diagram of one gated mutation across app links → AppSync → dispatcher guard → resolver, marking NEW/CHANGED/UNCHANGED; rendered in chat (mermaid) and saved as source.
+- Result: No new findings; diagram reflects verified code (incl. abaa8e1 hardening). Disposition: informational.
+- Evidence: walkthrough-attested-mutations/attested-mutations-sequence.md
+- Open: Block 2 user confirmation.
+
+## 4 — Block 2 — Second opinion (mechanism flow)
+
+Session: e1156934-a5f7-4a85-ade7-aee775b1105f · Timestamp: 2026-12-12T18:05:00-05:00
+
+- Action: Fresh subagent verified the 5-step mechanism, searched for bypass paths, carrier coverage, and the double-toast trap.
+- Result: Steps accurate with detail corrections — link fires only main/blocked variants (C is queue-only); createPhoto owned by queue handler, not link; "live row" = existence-only (no TTL on DeviceAttestations by design, per initiative Assumption); no second mutation paths (single ApolloClient, all .mutate via gqlClient, only direct fetch is presigned S3 PUT). Q4: no double toast (episode flag set synchronously), BUT queue-origin addPhotoToWave rejections get main-flow copy ("Not saved") though the photo WAS uploaded — misleading wording; the site's variant:'queue' arg is inert there due to observer ordering. Disposition: mechanism description corrected in narrative; addPhotoToWave copy issue → candidate finding, pending user decision (fix or accept-and-record).
+- Evidence: subagent report with file:line; photoUploadService.js:889-913; attestationRecovery.js:171-174,199,204.
+- Open: user on the addPhotoToWave copy finding; Block 2 confirmation.
+
+## 5 — Block 2 — Finding fix (deferredToast)
+
+Session: e1156934-a5f7-4a85-ade7-aee775b1105f · Timestamp: 2026-12-12T18:15:00-05:00
+
+- Action: User chose "fix". Patched attestationRecovery.js (deferredToast option, deduped a stray duplicated comment) + photoUploadService wave-add catch (keeps accurate info copy on attestation rejections) + 2 new handler tests + updated the S-07 site test; recorded in story 3.1 plan's Plan Change Log.
+- Result: Disposition: fixed. Rationale for handler option over link skip: addPhotoToWave has 6 non-queue call sites (PhotoSelectionMode, UngroupedPhotosCard, usePhotoActions x2, WavesHub) needing link coverage. Verification: full suite 247/248 (pre-existing queueWriteLock failure only); lint clean on changed files.
+- Evidence: src/utils/attestationRecovery.js:171; src/screens/PhotosList/upload/photoUploadService.js:902-916; tests in attestationRecovery.test.js and photoUploadService.test.js.
+- Open: Block 2 confirmation.

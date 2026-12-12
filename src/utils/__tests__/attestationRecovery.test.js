@@ -148,6 +148,33 @@ describe('handleAttestationRejection — episode semantics', () => {
     console.error.mockRestore()
   })
 
+  test('deferredToast neither toasts nor double-schedules for an already-open episode', async () => {
+    // The walkthrough fix: a queue-origin addPhotoToWave rejection reaches the
+    // site's catch AFTER the link already fired the episode toast; the site
+    // re-calls the handler with deferredToast. The episode is already open, so
+    // the deferred call must show nothing — and even on a FRESH episode it
+    // must relaunch without toasting (the next test's shape).
+    await attestationRecovery.handleAttestationRejection(rejection(), { variant: 'main' })
+    showErrorToast.mockClear()
+
+    await attestationRecovery.handleAttestationRejection(rejection(), { variant: 'queue', deferredToast: true })
+    expect(showErrorToast).not.toHaveBeenCalled()
+
+    await jest.advanceTimersByTimeAsync(5000)
+    expect(Updates.reloadAsync).toHaveBeenCalledTimes(1)
+  })
+
+  test('deferredToast on a fresh episode opens it, relaunches, and shows no toast', async () => {
+    const handled = await attestationRecovery.handleAttestationRejection(rejection(), { variant: 'queue', deferredToast: true })
+
+    expect(handled).toBe(true)
+    expect(attestationRecovery.isAttestationEpisodeOpen()).toBe(true)
+    expect(showErrorToast).not.toHaveBeenCalled()
+
+    await jest.advanceTimersByTimeAsync(5000)
+    expect(Updates.reloadAsync).toHaveBeenCalledTimes(1)
+  })
+
   test('INV-5: non-attestation errors pass through untouched', async () => {
     await expect(attestationRecovery.handleAttestationRejection(new Error('Network request failed')))
       .resolves.toBe(false)

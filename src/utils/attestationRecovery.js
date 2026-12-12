@@ -162,12 +162,15 @@ export function isToastSuppressedByEpisode (error) {
  * callers fall through to their generic handling untouched.
  *
  * @param {unknown} error the rejected value that may carry the gate rejection
- * @param {{ variant?: 'main' | 'queue', topOffset?: number }} options
+ * @param {{ variant?: 'main' | 'queue', topOffset?: number, deferredToast?: boolean }} options
  *   'main' — live gated mutation (link-driven; escalates to variant B once the
  *   persisted relaunch ladder is exhausted). 'queue' — offline replay path
- *   (variant C; the photo stays queued either way).
+ *   (variant C; the photo stays queued either way). 'deferredToast' — the link
+ *   has already fired this episode's toast for the same rejection (e.g. a
+ *   queue-origin addPhotoToWave); keep the episode, ladder, and relaunch but
+ *   show no second toast — the caller's own accurate copy stands.
  */
-export async function handleAttestationRejection (error, { variant = 'main', topOffset } = {}) {
+export async function handleAttestationRejection (error, { variant = 'main', topOffset, deferredToast = false } = {}) {
   if (!isAttestationRequiredError(error)) return false
   if (episodeOpen) return true
 
@@ -175,13 +178,11 @@ export async function handleAttestationRejection (error, { variant = 'main', top
 
   const { attempts } = await loadLadderState()
   const ladderExhausted = attempts >= MAX_RELAXED
-  // Only the main flow escalates to B; the queue copy stays true ("Photo kept")
-  // regardless of the ladder, but the relaunch is still suppressed.
   // Only the main flow escalates to B; the queue copy ("Photo kept") stays
   // true regardless of the ladder, but the relaunch is still suppressed.
   const toastVariant = ladderExhausted && variant !== 'queue' ? 'blocked' : variant
 
-  showEpisodeToast(toastVariant, error, topOffset)
+  if (!deferredToast) showEpisodeToast(toastVariant, error, topOffset)
 
   if (ladderExhausted) return true
 

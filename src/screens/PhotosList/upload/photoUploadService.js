@@ -900,14 +900,14 @@ export const processCompleteUpload = async ({ item, uuid, topOffset = 100, netAv
           })
         } catch (waveError) {
           console.error('Failed to add photo to wave:', waveError)
-          // S-07: addPhotoToWave is gated and the central recovery link has
-          // already fired the episode toast for this rejection — delegate to
-          // the handler so dedupe applies, and skip the site's own toast
-          // (the info toast is unsuppressable and would stack on the episode).
-          // Ordinary failures keep their info toast: the photo IS uploaded.
-          if (isAttestationRequiredError(waveError)) {
-            await handleAttestationRejection(waveError, { variant: 'queue', topOffset })
-            return enrichedPhoto
+          // S-07 (walkthrough fix): the recovery link's observer fires before
+          // this catch, so the episode toast ("Not saved") is already up — but
+          // here the photo WAS uploaded; only the wave association failed.
+          // Mark the episode (dedupe, ladder, relaunch) without a second
+          // episode toast, and keep this site's accurate copy instead.
+          const attested = isAttestationRequiredError(waveError)
+          if (attested) {
+            await handleAttestationRejection(waveError, { variant: 'queue', topOffset, deferredToast: true })
           }
           showInfoToast('Warning', { text2: 'Photo uploaded but failed to add to wave.', topOffset })
         }

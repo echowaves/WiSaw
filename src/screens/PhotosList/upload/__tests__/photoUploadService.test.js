@@ -400,9 +400,11 @@ describe('attestation-gate rejection during queue replay (S-05/S-06)', () => {
     expect(mockState.queue).toEqual([item])
   })
 
-  // addPhotoToWave is gated: the rejection fires the episode toast centrally
-  // via the recovery link, so the site must neither stack its own info toast
-  // nor miss the dedupe — it delegates to the handler (S-07).
+  // addPhotoToWave is gated: the recovery link's observer fires BEFORE this
+  // site's catch, so the episode toast is already up by the time the queue
+  // sees the rejection. The site marks the episode via the handler with
+  // deferredToast (no second episode toast) and keeps its OWN accurate copy —
+  // the photo WAS uploaded; only the wave association failed (walkthrough fix).
   const waveAttachFlow = () => {
     const item = makePhotoItem({ waveUuid: 'wave-uuid' })
     mockState.queue = [item]
@@ -413,7 +415,7 @@ describe('attestation-gate rejection during queue replay (S-05/S-06)', () => {
     return item
   }
 
-  it('S-07: a gated addPhotoToWave rejection delegates without the site info toast', async () => {
+  it('S-07: a gated addPhotoToWave rejection defers the episode toast and keeps the site accurate copy', async () => {
     const item = waveAttachFlow()
     const rejection = attestationRejection()
     gqlClient.mutate.mockRejectedValueOnce(rejection)
@@ -423,9 +425,11 @@ describe('attestation-gate rejection during queue replay (S-05/S-06)', () => {
 
     expect(handleAttestationRejection).toHaveBeenCalledTimes(1)
     expect(handleAttestationRejection.mock.calls[0][0]).toBe(rejection)
-    expect(handleAttestationRejection.mock.calls[0][1]).toMatchObject({ variant: 'queue', topOffset: 137 })
-    // No generic/info toast of this site's own during the episode.
-    expect(showInfoToast).not.toHaveBeenCalled()
+    expect(handleAttestationRejection.mock.calls[0][1]).toMatchObject({ variant: 'queue', topOffset: 137, deferredToast: true })
+    // The site's accurate copy stands (the link's episode toast is the only
+    // error toast); no OTHER toast fires for this rejection.
+    expect(showInfoToast).toHaveBeenCalledTimes(1)
+    expect(showInfoToast.mock.calls[0][1].text2).toBe('Photo uploaded but failed to add to wave.')
     expect(showErrorToast).not.toHaveBeenCalled()
     // The photo was uploaded and removed from the queue BEFORE the wave add.
     expect(mockState.queue).toEqual([])
