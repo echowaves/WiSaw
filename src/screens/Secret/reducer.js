@@ -43,6 +43,19 @@ const RESET_SECRET = gql`
   }
 `
 
+// Pre-attestation identity re-verification (plan-verify-identity-migration, WiSaw.cdk
+// incident 2026-12-11): identities registered before launch attestation existed can never
+// pass the joining gate's case 2 with null credentials. This mutation lets the device prove
+// it carries the identity by presenting the registered nick+secret; the server vouches the
+// device with a short-lived join grant, and the silent launch attestation passes from then
+// on. No platform arg: the grant binds through the deviceUUID hash only. Nothing about the
+// secret is stored, rotated, or returned — Boolean! is the whole response.
+const VERIFY_IDENTITY = gql`
+  mutation VerifyIdentity($uuid: String!, $nickName: String!, $secret: String!, $deviceUUID: String!) {
+    verifyIdentity(uuid: $uuid, nickName: $nickName, secret: $secret, deviceUUID: $deviceUUID)
+  }
+`
+
 // A hung revocation must not stall the user-facing reset, so the call gets a
 // generous timeout; a timeout is a caught failure and the local reset proceeds.
 const REVOKE_TIMEOUT_MS = 10_000
@@ -279,6 +292,56 @@ export async function resetSecret ({ uuid, nickName, secret, topOffset }) {
 
     showErrorToast('Unable to reset Secret', { text2: err11.toString(), topOffset })
     throw err11
+  }
+}
+
+// Pre-attestation identity re-verification (plan-verify-identity-migration): the device
+// proves it carries the identity with the registered nick+secret; the server vouches it
+// with a short-lived join grant. On success the identity is UNCHANGED locally (uuid + nick
+// persist, nothing new is stored — nick+secret remain human-held), the local attestation
+// record is cleared, and the silent flow re-runs immediately so the fresh grant is
+// consumed in this session (deterministic re-attestation, IMM-2 rationale).
+export async function verifyIdentity ({ uuid, nickName, secret, topOffset }) {
+  try {
+    const context = await getAttestationContext()
+    if (!context) {
+      // The mutation requires the device's deviceUUID to vouch — a simulator or a
+      // device whose deviceUUID was never persisted could never attest anyway.
+      throw new Error('This device cannot attest — identity re-verification is not available here')
+    }
+
+    const verified = (
+      await CONST.gqlClient.mutate({
+        mutation: VERIFY_IDENTITY,
+        variables: {
+          uuid,
+          nickName,
+          secret,
+          deviceUUID: context.deviceUUID
+        }
+      })
+    ).data.verifyIdentity
+
+    // Boolean! contract: a true payload is the only sign the credentials matched and
+    // the grant was written — touch nothing locally otherwise.
+    if (verified !== true) {
+      throw new Error('Server did not verify this identity for this device')
+    }
+
+    // Clear the record UNCONDITIONALLY before re-attesting: a surviving record
+    // pins the old proof and its uuid-bound skip check would make the fresh
+    // issuance a no-op (fail-soft; next launch retries if this fails).
+    await clearStoredRecord()
+    reattestNow(uuid)
+
+    showSuccessToast('Identity verified.', { topOffset })
+
+    return { uuid, nickName }
+  } catch (err12) {
+    console.error({ err12 })
+
+    showErrorToast('Unable to verify identity', { text2: err12.toString(), topOffset })
+    throw err12
   }
 }
 

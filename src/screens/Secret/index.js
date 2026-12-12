@@ -43,7 +43,7 @@ import SecretInputField from './components/SecretInputField'
 
 // Import utilities
 import { getStyles } from './styles'
-import { validateAllFields } from './utils/validation'
+import { validateAllFields, validateNickname, minNickNameLength } from './utils/validation'
 
 const SecretScreen = () => {
   const [uuid, setUuid] = useAtom(STATE.uuid)
@@ -74,6 +74,7 @@ const SecretScreen = () => {
 
   const [showChangeSecret, setShowChangeSecret] = useState(false)
   const [showResetSecret, setShowResetSecret] = useState(false)
+  const [showVerifyIdentity, setShowVerifyIdentity] = useState(false)
 
   const [hasSeenExplainer, setHasSeenExplainer] = useState(true) // default true to avoid flash
 
@@ -89,17 +90,30 @@ const SecretScreen = () => {
     setSecretConfirm('')
     setShowChangeSecret(false)
     setShowResetSecret(false)
+    setShowVerifyIdentity(false)
    }
 
-  // Opening one form closes the other — the shared secret/confirm fields cannot
+  // Opening one form closes the others — the shared secret field cannot
   // serve two open forms at once.
   const toggleChangeSecret = () => {
     setShowChangeSecret((v) => !v)
     setShowResetSecret(false)
+    setShowVerifyIdentity(false)
   }
+
   const toggleResetSecret = () => {
     setShowResetSecret((v) => !v)
     setShowChangeSecret(false)
+    setShowVerifyIdentity(false)
+    setOldSecret('')
+    setSecret('')
+    setSecretConfirm('')
+   }
+
+  const toggleVerifyIdentity = () => {
+    setShowVerifyIdentity((v) => !v)
+    setShowChangeSecret(false)
+    setShowResetSecret(false)
     setOldSecret('')
     setSecret('')
     setSecretConfirm('')
@@ -143,6 +157,43 @@ const SecretScreen = () => {
       setIsSubmitting(false)
      }
    }
+  // Pre-attestation identity re-verification (plan-verify-identity-migration): proves
+  // this device carries the identity to the backend so silent launch attestation can
+  // work again. The server is the oracle — no confirm field, no strength gate (an
+  // existing secret may legitimately predate both).
+  const handleVerifySubmit = async () => {
+    if (isSubmitting) return
+
+    setIsSubmitting(true)
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium)
+
+    try {
+      await reducer.verifyIdentity({
+        uuid,
+        nickName: nickNameText,
+        secret,
+        topOffset: toastTopOffset
+      })
+
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
+      showInfoToast('Success! 🎉', {
+        text2: 'Identity verified — device attestation re-enabled.',
+        topOffset: toastTopOffset
+       })
+
+      await resetFields()
+     } catch (error) {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error)
+      showErrorToast({
+        title: 'Verification Failed',
+        message: error.message ?? 'Unable to verify your identity. Please try again.',
+        topOffset: toastTopOffset
+       })
+     } finally {
+      setIsSubmitting(false)
+     }
+   }
+
   const handleSubmit = async () => {
     if (isSubmitting) return
 
@@ -262,6 +313,11 @@ const SecretScreen = () => {
    }, [errorsMap])
 
   const styles = getStyles(theme)
+
+  // Verify-form gate: valid nickname + a secret of at least the minimum length.
+  // Deliberately no confirm-match or strength check — the server matches the
+  // stored secret, and an existing secret may predate both rules.
+  const canVerify = !validateNickname(nickNameText) && secret.length >= minNickNameLength
 
   const handleReset = async () => {
     showConfirmAlert(
@@ -441,6 +497,57 @@ const SecretScreen = () => {
                        titleStyle={styles.submitButtonTitle}
                        onPress={handleResetSubmit}
                        disabled={!canSubmit || isSubmitting}
+                       loading={isSubmitting}
+                       />
+                    </View>
+                  )}
+
+                  <View style={{ height: 12 }} />
+
+                  <ActionRow
+                   icon='check-circle'
+                   label='Re-verify Identity'
+                   onPress={toggleVerifyIdentity}
+                   theme={theme}
+                   />
+
+                  {showVerifyIdentity && (
+                    <View style={styles.formCard}>
+                      <Text style={styles.resetFormHint}>
+                       Identities created before device attestation cannot attest silently. Enter your nickname and current secret to prove this device carries your identity — the server then vouches it for attestation. Nothing about your secret is stored or changed.
+                      </Text>
+
+                      <NicknameInputField
+                       value={nickNameText}
+                       onChangeText={setNickNameText}
+                       disabled={false}
+                       theme={theme}
+                       errorMessage={errorsMap.get('nickName')}
+                       />
+
+                      <SecretInputField
+                       placeholder='Current secret'
+                       value={secret}
+                       onChangeText={setSecret}
+                       showPassword={showPassword}
+                       setShowPassword={setShowPassword}
+                       theme={theme}
+                       />
+
+                      <Button
+                       title={isSubmitting ? 'Verifying...' : 'Verify Identity'}
+                       icon={
+                          <FontAwesome5
+                           name={isSubmitting ? 'hourglass' : 'check-circle'}                            iconStyle='regular'                           size={18}
+                           color='white'
+                           style={{ marginRight: 8 }}
+                           />
+                         }
+                       size='lg'
+                       buttonStyle={[styles.submitButton, !canVerify && styles.submitButtonDisabled]}
+                       titleStyle={styles.submitButtonTitle}
+                       onPress={handleVerifySubmit}
+                       disabled={!canVerify || isSubmitting}
                        loading={isSubmitting}
                        />
                     </View>
