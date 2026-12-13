@@ -124,3 +124,11 @@ Session: e1156934-a5f7-4a85-ade7-aee775b1105f · Timestamp: 2026-12-13T15:20:00-
 - Result: User chose apply-every-patch. F1 (high, regression from c558f389: false "Photo kept" toast on queue wave-add) fixed — site marks episode via deferredToast, accurate info copy only. F3 (medium: .errors carrier untested) fixed — showToast.test.js case added. F4 (low: stale comments/inverted assertion) fixed. F2 (medium: link-skip strips recovery from 5 non-queue wave-add callers) deferred to deferred-work.md per recommendation (a). Committed 3ef1459e. Suite 253/254 (pre-existing baseline failure); lint clean on touched files.
 - Evidence: commit 3ef1459e; deferred-work.md entry.
 - Open: Block 5 confirmation.
+
+## 15 — Block 5 accepted
+
+Session: e1156934-a5f7-4a85-ade7-aee775b1105f · Timestamp: 2026-12-13T15:25:00-05:00
+
+- Action: User confirmed Block 5 after the formal-review move and patches (3ef1459e, 99a09a10); F2 deferred+tracked.
+- Result: Block 5 checked; Block 6 (periphery, final) presented. Tree clean at accept.
+- Open: Block 6 confirmation, then Wrap-up.
