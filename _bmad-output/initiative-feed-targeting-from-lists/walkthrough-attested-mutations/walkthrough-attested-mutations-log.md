@@ -89,3 +89,12 @@ Session: e1156934-a5f7-4a85-ade7-aee775b1105f · Timestamp: 2026-12-13T12:35:00-
 - Action: User confirmed Block 3 after the backend-scoped formal review and prompt handoff (6682d737, bbf75f68).
 - Result: Block 3 checked; Block 4 presented. Tree clean at accept.
 - Open: Block 4 confirmation.
+
+## 11 — Block 4 — Second opinion move
+
+Session: e1156934-a5f7-4a85-ade7-aee775b1105f · Timestamp: 2026-12-13T12:45:00-05:00
+
+- Action: Fresh subagent verified the attachment claim: link semantics, 30-name set equality vs schema (programmatic, both directions), cycle story, deleteFriendship callers (all 3 screens pass uuid; route wrappers thin), test honesty.
+- Result: Holds on all five questions. Latent-only caveats (no live path): declared-but-unbound / fragment-root docs would merge variables invisibly (none exist — 57 gql literals AST-scanned); getStoredDeviceUUID never throws (link's catch is defensive belt); chain-pin test is a shallow tripwire, not a behavioral pin — all noted, no action taken. deleteFriendship uuid-String! required-ness was already covered by the rollout plan + backend prompt F2.
+- Evidence: subagent report with file:line; no code changes.
+- Open: Block 4 confirmation.
