@@ -400,11 +400,11 @@ describe('attestation-gate rejection during queue replay (S-05/S-06)', () => {
     expect(mockState.queue).toEqual([item])
   })
 
-  // addPhotoToWave is gated: the recovery link's observer fires BEFORE this
-  // site's catch, so the episode toast is already up by the time the queue
-  // sees the rejection. The site marks the episode via the handler with
-  // deferredToast (no second episode toast) and keeps its OWN accurate copy —
-  // the photo WAS uploaded; only the wave association failed (walkthrough fix).
+  // addPhotoToWave is gated and the recovery link SKIPS it (queue-owned): the
+  // photo WAS uploaded and is already out of the queue (removeFromQueue ran on
+  // S3 success), so neither episode copy ("Not saved" / "Photo kept") is true.
+  // The site marks the episode silently via deferredToast (dedupe, ladder,
+  // relaunch) and keeps its OWN accurate copy as the only toast.
   const waveAttachFlow = () => {
     const item = makePhotoItem({ waveUuid: 'wave-uuid' })
     mockState.queue = [item]
@@ -415,10 +415,10 @@ describe('attestation-gate rejection during queue replay (S-05/S-06)', () => {
     return item
   }
 
-  it('S-07: a gated addPhotoToWave rejection owns the queue episode and keeps the site accurate copy', async () => {
-    // The recovery link skips addPhotoToWave (queue-owned), so this site fires
-    // the episode itself with the queue variant and shows its accurate copy —
-    // no "Not saved" toast for a photo that WAS saved.
+  it('S-07: a gated addPhotoToWave rejection marks the episode silently and keeps the site accurate copy', async () => {
+    // The recovery link skips addPhotoToWave (queue-owned). The photo WAS
+    // saved and dequeued, so the site marks the episode with deferredToast (no
+    // false episode toast) and its accurate info copy is the only toast.
     const item = waveAttachFlow()
     const rejection = attestationRejection()
     gqlClient.mutate.mockRejectedValueOnce(rejection)
@@ -428,9 +428,8 @@ describe('attestation-gate rejection during queue replay (S-05/S-06)', () => {
 
     expect(handleAttestationRejection).toHaveBeenCalledTimes(1)
     expect(handleAttestationRejection.mock.calls[0][0]).toBe(rejection)
-    expect(handleAttestationRejection.mock.calls[0][1]).toMatchObject({ variant: 'queue', topOffset: 137 })
-    expect(handleAttestationRejection.mock.calls[0][1].deferredToast).toBeUndefined()
-    // The site's accurate copy is the only toast for this rejection.
+    expect(handleAttestationRejection.mock.calls[0][1]).toMatchObject({ variant: 'queue', topOffset: 137, deferredToast: true })
+    // The site's accurate copy is the ONLY toast for this rejection.
     expect(showInfoToast).toHaveBeenCalledTimes(1)
     expect(showInfoToast.mock.calls[0][1].text2).toBe('Photo uploaded but failed to add to wave.')
     expect(showErrorToast).not.toHaveBeenCalled()

@@ -149,11 +149,10 @@ describe('handleAttestationRejection — episode semantics', () => {
   })
 
   test('deferredToast neither toasts nor double-schedules for an already-open episode', async () => {
-    // The walkthrough fix: a queue-origin addPhotoToWave rejection reaches the
-    // site's catch AFTER the link already fired the episode toast; the site
-    // re-calls the handler with deferredToast. The episode is already open, so
-    // the deferred call must show nothing — and even on a FRESH episode it
-    // must relaunch without toasting (the next test's shape).
+    // The queue's addPhotoToWave site calls the handler with deferredToast so
+    // the episode (dedupe, ladder, relaunch) is marked WITHOUT a second toast —
+    // its own accurate copy stands. Here the episode is already open from a
+    // prior main-flow rejection, so the deferred call must show nothing.
     await attestationRecovery.handleAttestationRejection(rejection(), { variant: 'main' })
     showErrorToast.mockClear()
 
@@ -165,6 +164,9 @@ describe('handleAttestationRejection — episode semantics', () => {
   })
 
   test('deferredToast on a fresh episode opens it, relaunches, and shows no toast', async () => {
+    // Fresh-episode shape: the queue-owned wave-add is the FIRST rejection, so
+    // deferredToast is what keeps the (false-for-this-path) episode copy from
+    // showing while still driving the relaunch recovery.
     const handled = await attestationRecovery.handleAttestationRejection(rejection(), { variant: 'queue', deferredToast: true })
 
     expect(handled).toBe(true)

@@ -900,14 +900,16 @@ export const processCompleteUpload = async ({ item, uuid, topOffset = 100, netAv
           })
         } catch (waveError) {
           console.error('Failed to add photo to wave:', waveError)
-          // The recovery link skips addPhotoToWave (the queue owns it): a
-          // queue-origin wave-add rejection means the photo WAS saved and only
-          // the association failed, so the link's "Not saved" copy would be
-          // wrong. This site fires the episode with the queue variant and shows
-          // its own accurate copy. (Non-queue wave-add callers keep their own
-          // error toasts and forgo the auto-relaunch — accepted tradeoff.)
+          // The recovery link skips addPhotoToWave (the queue owns it). A
+          // queue-origin wave-add rejection means the photo WAS saved and is
+          // already out of the queue (removeFromQueue ran on S3 success) — so
+          // neither the "Not saved" nor the "Photo kept / uploads automatically"
+          // episode copy is true here. Mark the episode silently (dedupe,
+          // ladder, relaunch) and let this site's accurate copy stand alone.
+          // (Non-queue wave-add callers keep their own error toasts and forgo
+          // the auto-relaunch — accepted tradeoff, tracked in deferred-work.)
           if (isAttestationRequiredError(waveError)) {
-            await handleAttestationRejection(waveError, { variant: 'queue', topOffset })
+            await handleAttestationRejection(waveError, { variant: 'queue', topOffset, deferredToast: true })
           }
           showInfoToast('Warning', { text2: 'Photo uploaded but failed to add to wave.', topOffset })
         }

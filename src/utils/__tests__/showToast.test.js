@@ -34,6 +34,22 @@ describe('failure toasts always state a reason', () => {
     expect(shown.props.detail.stack).toContain('deletePhoto')
   })
 
+  it('reads the Apollo Client 4 .errors carrier (combined graphQLErrors shape)', () => {
+    // client.mutate rejects with CombinedGraphQLErrors, which carries the
+    // per-error list on .errors (not .graphQLErrors); the recovery link also
+    // fires { errors: [...] }. Without this carrier the detail sheet would
+    // show "Unknown error" for the dominant reject shape.
+    const error = Object.assign(new Error('Something went wrong'), {
+      errors: [{ message: 'Photo is bookmarked' }]
+    })
+
+    richShowErrorToast({ title: 'Unable to delete', message: error, topOffset: 60 })
+
+    const shown = lastToast()
+    expect(shown.text2).toContain('Photo is bookmarked')
+    expect(shown.props.detail.message).toContain('Photo is bookmarked')
+  })
+
   it('prefers a network error message over the generic wrapper text', () => {
     const error = new Error('Something went wrong')
     error.networkError = Object.assign(new Error('Network request failed'), { name: 'AjaxError' })
