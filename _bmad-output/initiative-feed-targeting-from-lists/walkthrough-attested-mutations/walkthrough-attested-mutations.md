@@ -22,7 +22,7 @@ Five entry points, in the order a reader should open them:
 4. **App proof link** — [src/utils/gatedMutationLink.js](../../src/utils/gatedMutationLink.js): the 30-name allowlist and the ApolloLink that rewrites gated operation documents + variables to bind `deviceUUID: $deviceUUID`.
 5. **App rejection UX** — [src/utils/attestationRecovery.js](../../src/utils/attestationRecovery.js): the episode handler (one toast + one bounded auto-relaunch) and its recovery link; wired in [src/consts.js](../../src/consts.js).
 
-## Block 3 — Backend: the gate is a real implementation, not a schema change [in progress]
+## Block 3 — Backend: the gate is a real implementation, not a schema change [x] done
 
 Mechanism: the 30 gated resolvers are **deliberately untouched** — enforcing at the resolver layer would mean 30 copies of the check. Instead the dispatcher (`exports.main` in `lambda-fns/index.ts`) runs the guard for every mutation whose field is in `mutationHandlers` and not in `UNGATED_MUTATIONS`, before calling `handler.resolver`. The proof rides `event.arguments`; resolver signatures and payloads are unchanged (INV-5). This is a recorded, reviewer-accepted deviation from the design record's "invoked by every gated resolver" wording (WiSaw `823a94e6`; backend plan line 56).
 
@@ -34,7 +34,7 @@ What was verified for this walkthrough:
 - Suite run on this checkout just now: `tests/mutation-attestation-gate.js` — **14 passing**, including pins that a dropped `await`, a dropped mutation-only condition, a schema/handler drift, or a missing gate would all fail the suite (mutation-verified in `abaa8e1`).
 - Known limitation, recorded not hidden: dispatcher *integration* is pinned by source-text assertions, not by importing the lambda (the repo's ts-node setup can't import `lambda-fns/index.ts` — pre-existing); the gate decision logic itself is unit-tested against a mocked `psql`.
 
-## Block 4 — App: proof attachment (story 2.1, `e9155f44`) [ ]
+## Block 4 — App: proof attachment (story 2.1, `e9155f44`) [in progress]
 
 Mechanism: one central link rewrites gated mutations so the server actually sees the argument — AppSync binds only declared+bound variables, so the link injects `$deviceUUID: String` and `deviceUUID: $deviceUUID` into the operation document and sets the variable. Allowlist of exactly the 30 gated names; exempt mutations, queries, and anonymous ops pass through byte-identical; missing stored deviceUUID degrades to an unattached request (server rejects distinguishably). `deleteFriendship` gained the acting identity `uuid` from the `STATE.uuid` atom. Reviewed twice during build (a real wire-gap was caught and fixed in review loop 1); 219+ jest passing at its commit.
 

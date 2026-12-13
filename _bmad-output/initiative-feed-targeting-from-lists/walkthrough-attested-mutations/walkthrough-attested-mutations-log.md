@@ -81,3 +81,11 @@ Session: e1156934-a5f7-4a85-ade7-aee775b1105f · Timestamp: 2026-12-13T12:25:00-
 - Result: Disposition: patches handed off (policy: this session never edits ../WiSaw.cdk). Nothing deferred beyond F4's deferred-work entry.
 - Evidence: commit 6682d737; prompt file in the epic folder.
 - Open: Block 3 user confirmation; backend prompt execution is user-side.
+
+## 10 — Block 3 accepted
+
+Session: e1156934-a5f7-4a85-ade7-aee775b1105f · Timestamp: 2026-12-13T12:35:00-05:00
+
+- Action: User confirmed Block 3 after the backend-scoped formal review and prompt handoff (6682d737, bbf75f68).
+- Result: Block 3 checked; Block 4 presented. Tree clean at accept.
+- Open: Block 4 confirmation.
