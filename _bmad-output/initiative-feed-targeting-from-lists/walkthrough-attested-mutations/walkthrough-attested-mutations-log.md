@@ -72,3 +72,12 @@ Session: e1156934-a5f7-4a85-ade7-aee775b1105f · Timestamp: 2026-12-13T12:00:00-
 - Result: All surviving fixes live in ../WiSaw.cdk which AGENTS.md forbids editing from this session — route is a copy-paste-ready backend prompt, pending user choice. F4 (stale backend plan frontmatter) deferred to deferred-work.md. vg found no gaps; ia confirmed the diff implements the intent's strongest readings with only the recorded deviations.
 - Evidence: triage temp file cr-backend-triage (cleaned post-session); deferred-work.md.
 - Open: user choice on handling the backend prompt.
+
+## 9 — Block 3 — Backend prompt generated
+
+Session: e1156934-a5f7-4a85-ade7-aee775b1105f · Timestamp: 2026-12-13T12:25:00-05:00
+
+- Action: User chose option 1. Emitted copy-paste prompt for the WiSaw.cdk workspace covering F1 (rejection logging), F2 (schema comment accuracy), F3 (two test pins), F4 (frontmatter cleanup as optional). Saved as tickets/epic-rejection-ux-rollout/prompt-backend-gate-review-patches.md; temp triage/diff/claims files cleaned.
+- Result: Disposition: patches handed off (policy: this session never edits ../WiSaw.cdk). Nothing deferred beyond F4's deferred-work entry.
+- Evidence: commit 6682d737; prompt file in the epic folder.
+- Open: Block 3 user confirmation; backend prompt execution is user-side.
