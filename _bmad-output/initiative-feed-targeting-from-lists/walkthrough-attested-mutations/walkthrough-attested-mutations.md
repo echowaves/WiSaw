@@ -12,7 +12,7 @@ Verbatim from the initiative ticket ([initiative-attested-mutations.md](../initi
 
 Source: initiative ticket + the accepted design record (Option B: every gated mutation carries `deviceUUID`; backend verifies a live `DeviceAttestations` row binding `(uuid, hash(deviceUUID))`; rejection message "Device attestation required").
 
-## Block 2 — Broad strokes [in progress]
+## Block 2 — Broad strokes [x] done
 
 Five entry points, in the order a reader should open them:
 
@@ -22,7 +22,7 @@ Five entry points, in the order a reader should open them:
 4. **App proof link** — [src/utils/gatedMutationLink.js](../../src/utils/gatedMutationLink.js): the 30-name allowlist and the ApolloLink that rewrites gated operation documents + variables to bind `deviceUUID: $deviceUUID`.
 5. **App rejection UX** — [src/utils/attestationRecovery.js](../../src/utils/attestationRecovery.js): the episode handler (one toast + one bounded auto-relaunch) and its recovery link; wired in [src/consts.js](../../src/consts.js).
 
-## Block 3 — Backend: the gate is a real implementation, not a schema change [ ]
+## Block 3 — Backend: the gate is a real implementation, not a schema change [in progress]
 
 Mechanism: the 30 gated resolvers are **deliberately untouched** — enforcing at the resolver layer would mean 30 copies of the check. Instead the dispatcher (`exports.main` in `lambda-fns/index.ts`) runs the guard for every mutation whose field is in `mutationHandlers` and not in `UNGATED_MUTATIONS`, before calling `handler.resolver`. The proof rides `event.arguments`; resolver signatures and payloads are unchanged (INV-5). This is a recorded, reviewer-accepted deviation from the design record's "invoked by every gated resolver" wording (WiSaw `823a94e6`; backend plan line 56).
 

@@ -55,3 +55,11 @@ Session: e1156934-a5f7-4a85-ade7-aee775b1105f · Timestamp: 2026-12-13T11:45:00-
 - Result: User chose "apply every patch": F1 chain pin (src/utils/__tests__/gqlClientChain.test.js), F2 queue-variant copy tests, F4 string-carrier suppression, F5 getter-failure log, F6 rename — committed 2df0a9f3. F3 deferred (pre-existing deleteFriendship cleanup order) to deferred-work.md. Suite 252/253 (pre-existing baseline failure only); lint clean.
 - Evidence: commit 2df0a9f3; triage temp file (cleaned post-commit); deferred-work.md entry.
 - Open: Block 2 user confirmation.
+
+## 7 — Block 2 accepted
+
+Session: e1156934-a5f7-4a85-ade7-aee775b1105f · Timestamp: 2026-12-13T11:50:00-05:00
+
+- Action: User confirmed Block 2 after the diagram, second opinion, and formal-review moves (patches 2df0a9f3 applied within it).
+- Result: Block 2 checked in narrative; Block 3 presented. Trees clean at accept time.
+- Open: Block 3 confirmation.
