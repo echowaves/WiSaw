@@ -143,7 +143,9 @@ const readStoredDeviceUUID = async (getStoredDeviceUUID) => {
     return await getStoredDeviceUUID()
   } catch (error) {
     // E02-REQ-06: a getter failure is treated as "no UUID" — the request is
-    // issued unattached and the server's own rejection propagates.
+    // issued unattached and the server's own rejection propagates. Logged so a
+    // permanently broken getter (e.g. a bad require path) is not field-silent.
+    console.error('Stored deviceUUID getter failed:', error)
     return null
   }
 }

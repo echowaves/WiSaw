@@ -22,3 +22,7 @@
 - source_plan: `_bmad-output/initiative-feed-targeting-from-lists/plan-attestation-join-and-gated-reset.md`
   summary: AGENTS.md `bmad:context` block still describes secret reset without the new server-side `resetSecret` attestation gate; refresh it (via bmad-project-context) once the backend half of plan-attestation-join-and-gated-reset lands in WiSaw.cdk.
   evidence: Quick-lens review pass 1, deferred per step-04 rules (fix edits an agent-context file, and the block is refresh-managed); the gate is only authoritative once the backend `resetSecret` mutation ships, so the app-side note would describe a half-shipped invariant until then.
+
+## Deferred from: code review (2026-12-13)
+
+- deleteFriendship (src/screens/FriendsList/friends_helper.js) cleans the local contact store BEFORE the network call, so an attestation-rejected (or any failed) delete leaves the friend removed locally while the server keeps the friendship. Pre-existing ordering, not caused by feat/attested-mutations; the gate makes rejections more frequent only for stale clients. Fix idea: move local cleanup after the confirmed server delete, or compensate on failure. Source: branch-level code review of feat/attested-mutations (triage F3).

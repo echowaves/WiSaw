@@ -131,8 +131,10 @@ function isSuppressedByEpisode (messageOrOptions, input) {
   }
   if (typeof recovery?.isToastSuppressedByEpisode !== 'function') return false
   // The rejection can travel as err, error, a `message` that IS the Error
-  // (the Photo reducer idiom), or a top-level Error argument.
-  const candidates = [input.err, input.error, input.message]
+  // (the Photo reducer idiom), a top-level Error argument, or a STRING carrier
+  // (text2: err.toString() / message: error.message as a string) — the
+  // predicate matches strings by token substring.
+  const candidates = [input.err, input.error, input.message, input.text2]
   if (messageOrOptions instanceof Error) candidates.push(messageOrOptions)
   return candidates.some((candidate) => recovery.isToastSuppressedByEpisode(candidate))
 }

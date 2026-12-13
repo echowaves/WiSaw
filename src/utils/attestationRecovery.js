@@ -3,7 +3,7 @@
 // One episode = one settled toast + at most one scheduled auto-relaunch. The
 // episode flag is in-memory module state, so a relaunch resets it for free
 // (EXPERIENCE.md episode contract). The relaunch-LADDER count is persisted in
-// AsyncStorage because reloadAsync wipes JS state: after MAX_RELAXED attempts
+// AsyncStorage because reloadAsync wipes JS state: after MAX_RELANCE_ATTEMPTS attempts
 // the main-flow toast escalates to the still-blocked variant (B) and no further
 // relaunch is scheduled until a re-attestation postdates the last attempt.
 //
@@ -19,7 +19,7 @@ import * as SecureStore from 'expo-secure-store'
 import { ApolloLink } from '@apollo/client'
 import { Observable } from '@apollo/client/utilities'
 
-import { GATED_MUTATION_NAMES, isAttestationRequiredError } from './gatedMutationLink'
+import { ATTESTATION_REQUIRED_ERROR, GATED_MUTATION_NAMES, isAttestationRequiredError } from './gatedMutationLink'
 
 // Persisted ladder state (NOT user data — no SecureStore needed).
 const RECOVERY_STATE_KEY = 'ATTESTATION_RECOVERY_STATE'
@@ -31,7 +31,7 @@ const TOAST_VISIBILITY_MS = 5000
 
 // EXPERIENCE.md decision 5: "two relaunch attempts cover one bad launch cycle";
 // the third rejection escalates to manual-recovery copy.
-const MAX_RELAXED = 2
+const MAX_RELANCE_ATTEMPTS = 2
 
 // DESIGN.md attestation-rejection-toast — copy contract, do not re-word.
 const VARIANT_COPY = {
@@ -153,7 +153,12 @@ export function isAttestationEpisodeOpen () {
  * screen. Non-attestation errors are never suppressed (INV-5).
  */
 export function isToastSuppressedByEpisode (error) {
-  return episodeOpen && isAttestationRequiredError(error)
+  if (!episodeOpen) return false
+  // String carriers count: sites that stringify the rejection into text2 or
+  // message (e.g. `text2: err.toString()`) must be suppressed too — the token
+  // substring is exactly what isAttestationRequiredError matches on Errors.
+  if (typeof error === 'string') return error.includes(ATTESTATION_REQUIRED_ERROR)
+  return isAttestationRequiredError(error)
 }
 
 /**
@@ -177,7 +182,7 @@ export async function handleAttestationRejection (error, { variant = 'main', top
   episodeOpen = true
 
   const { attempts } = await loadLadderState()
-  const ladderExhausted = attempts >= MAX_RELAXED
+  const ladderExhausted = attempts >= MAX_RELANCE_ATTEMPTS
   // Only the main flow escalates to B; the queue copy ("Photo kept") stays
   // true regardless of the ladder, but the relaunch is still suppressed.
   const toastVariant = ladderExhausted && variant !== 'queue' ? 'blocked' : variant

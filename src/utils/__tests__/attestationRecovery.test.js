@@ -205,6 +205,33 @@ describe('handleAttestationRejection — persisted relaunch ladder', () => {
     expect(Updates.reloadAsync).not.toHaveBeenCalled()
   })
 
+  test('queue variant: the C copy shows below the cap, with one scheduled relaunch', async () => {
+    // The offline-replay copy contract (DESIGN.md variant C): "Upload paused" /
+    // "Photo kept" — never the escalation copy, and the relaunch still fires.
+    await attestationRecovery.handleAttestationRejection(rejection(), { variant: 'queue' })
+
+    expect(showErrorToast).toHaveBeenCalledTimes(1)
+    const [title, options] = showErrorToast.mock.calls[0]
+    expect(title).toBe('Upload paused')
+    expect(options.text2).toBe('Photo kept — it uploads automatically once the app re-verifies.')
+    jest.advanceTimersByTime(5_000)
+    expect(Updates.reloadAsync).toHaveBeenCalledTimes(1)
+  })
+
+  test('queue variant keeps its copy with an exhausted ladder — no escalation, no relaunch', async () => {
+    // The && variant !== 'queue' guard: an exhausted ladder must NOT swap the
+    // queue replay's copy for the still-blocked escalation ("the photo stays
+    // queued either way"), and no further relaunch is scheduled.
+    setLadder(2)
+
+    await attestationRecovery.handleAttestationRejection(rejection(), { variant: 'queue' })
+
+    expect(showErrorToast).toHaveBeenCalledTimes(1)
+    expect(showErrorToast.mock.calls[0][0]).toBe('Upload paused')
+    jest.advanceTimersByTime(10_000)
+    expect(Updates.reloadAsync).not.toHaveBeenCalled()
+  })
+
   test('below the cap each episode schedules a relaunch until the ladder says stop', async () => {
     // Ladder at 1 (one cycle already spent): main toast still fires + one relaunch.
     setLadder(1)
@@ -250,6 +277,22 @@ describe('isToastSuppressedByEpisode', () => {
     expect(attestationRecovery.isToastSuppressedByEpisode(
       { errors: [{ message: ATTESTATION_REQUIRED_ERROR }] }
     )).toBe(true)
+  })
+
+  test('F4: string carriers (text2/message as strings) are suppressed mid-episode too', async () => {
+    // Sites that stringify the rejection (text2: err.toString(),
+    // message: error.message) must not stack a second toast during an episode.
+    await attestationRecovery.handleAttestationRejection(rejection())
+    require('react-native-toast-message').show.mockClear()
+    const showErrorToastDirect = require('../showErrorToast').default
+
+    showErrorToastDirect('Unable to create Friend', { text2: `${rejection()}`.trim() })
+    showErrorToastDirect({ title: 'Error removing friend', message: ATTESTATION_REQUIRED_ERROR })
+    expect(require('react-native-toast-message').show).not.toHaveBeenCalled()
+
+    // A different error still shows.
+    showErrorToastDirect('Network problem', { text2: 'Connection lost' })
+    expect(require('react-native-toast-message').show).toHaveBeenCalledTimes(1)
   })
 
   test('INV-5: non-attestation errors are never suppressed, even mid-episode', async () => {
