@@ -46,3 +46,12 @@ Session: e1156934-a5f7-4a85-ade7-aee775b1105f · Timestamp: 2026-12-12T18:15:00-
 - Result: Disposition: fixed. Rationale for handler option over link skip: addPhotoToWave has 6 non-queue call sites (PhotoSelectionMode, UngroupedPhotosCard, usePhotoActions x2, WavesHub) needing link coverage. Verification: full suite 247/248 (pre-existing queueWriteLock failure only); lint clean on changed files.
 - Evidence: src/utils/attestationRecovery.js:171; src/screens/PhotosList/upload/photoUploadService.js:902-916; tests in attestationRecovery.test.js and photoUploadService.test.js.
 - Open: Block 2 confirmation.
+
+## 6 — Block 2 — Formal review move (bmad-code-review, both repos)
+
+Session: e1156934-a5f7-4a85-ade7-aee775b1105f · Timestamp: 2026-12-13T11:45:00-05:00
+
+- Action: Full four-lens formal review of the combined branch diff (WiSaw code + WiSaw.cdk, review_mode no-plan; user picked no-plan at the step-01 checkpoint). 24 raw findings normalized/triaged; 6 dedup findings (3 medium, 3 low), 16 rejected with refutations.
+- Result: User chose "apply every patch": F1 chain pin (src/utils/__tests__/gqlClientChain.test.js), F2 queue-variant copy tests, F4 string-carrier suppression, F5 getter-failure log, F6 rename — committed 2df0a9f3. F3 deferred (pre-existing deleteFriendship cleanup order) to deferred-work.md. Suite 252/253 (pre-existing baseline failure only); lint clean.
+- Evidence: commit 2df0a9f3; triage temp file (cleaned post-commit); deferred-work.md entry.
+- Open: Block 2 user confirmation.
