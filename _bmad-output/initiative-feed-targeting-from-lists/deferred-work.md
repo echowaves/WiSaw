@@ -26,3 +26,7 @@
 ## Deferred from: code review (2026-12-13)
 
 - deleteFriendship (src/screens/FriendsList/friends_helper.js) cleans the local contact store BEFORE the network call, so an attestation-rejected (or any failed) delete leaves the friend removed locally while the server keeps the friendship. Pre-existing ordering, not caused by feat/attested-mutations; the gate makes rejections more frequent only for stale clients. Fix idea: move local cleanup after the confirmed server delete, or compensate on failure. Source: branch-level code review of feat/attested-mutations (triage F3).
+
+## Deferred from: backend gate formal review (2026-12-13)
+
+- WiSaw.cdk `_bmad-output/plan-attested-mutations-backend-gate.md` frontmatter is stale (`review: 'pending'`, `lenses_ran: []`) while the same file records a completed four-lens review — status-driven tooling could misread it. Fix: update the frontmatter when the backend prompt below is applied. Source: backend-scoped code review triage F4.

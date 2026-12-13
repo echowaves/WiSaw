@@ -63,3 +63,12 @@ Session: e1156934-a5f7-4a85-ade7-aee775b1105f · Timestamp: 2026-12-13T11:50:00-
 - Action: User confirmed Block 2 after the diagram, second opinion, and formal-review moves (patches 2df0a9f3 applied within it).
 - Result: Block 2 checked in narrative; Block 3 presented. Trees clean at accept time.
 - Open: Block 3 confirmation.
+
+## 8 — Block 3 — Formal review move (backend-scoped)
+
+Session: e1156934-a5f7-4a85-ade7-aee775b1105f · Timestamp: 2026-12-13T12:00:00-05:00
+
+- Action: Four-lens formal review of the WiSaw.cdk branch diff only (no-plan mode, claims = backend commit messages). 15 raw -> 4 dedup findings (1 medium, 3 low); 11 rejected with refutations (verified trace.ts logging default, reset.ts connect idiom, app uuid already shipped in e9155f44, etc).
+- Result: All surviving fixes live in ../WiSaw.cdk which AGENTS.md forbids editing from this session — route is a copy-paste-ready backend prompt, pending user choice. F4 (stale backend plan frontmatter) deferred to deferred-work.md. vg found no gaps; ia confirmed the diff implements the intent's strongest readings with only the recorded deviations.
+- Evidence: triage temp file cr-backend-triage (cleaned post-session); deferred-work.md.
+- Open: user choice on handling the backend prompt.
