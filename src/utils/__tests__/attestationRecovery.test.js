@@ -396,19 +396,37 @@ describe('attestationRecoveryLink (real ApolloClient)', () => {
     expect(Updates.reloadAsync).toHaveBeenCalledTimes(1)
   })
 
-  test('createPhoto is the one named skip — the queue module owns variant C', async () => {
-    const client = makeClient(({ subscriber }) => {
-      subscriber.error(rejection())
-    })
+  test('createPhoto and addPhotoToWave are the named queue-owned skips', async () => {
+    // Both mutations are owned by the upload queue on the path that matters:
+    // the link must not fire for them, so the queue site's accurate copy and
+    // episode handling stand alone.
+    const addPhotoToWaveDoc = gql`
+      mutation addPhotoToWave($waveUuid: String!, $photoId: String!, $uuid: String!) {
+        addPhotoToWave(waveUuid: $waveUuid, photoId: $photoId, uuid: $uuid)
+      }
+    `
+    for (const [doc, vars] of [
+      [createPhotoDoc, { photoId: 'p-1', uuid: 'u-1' }],
+      [addPhotoToWaveDoc, { waveUuid: 'w-1', photoId: 'p-1', uuid: 'u-1' }]
+    ]) {
+      jest.resetModules()
+      attestationRecovery = require('../attestationRecovery')
+      showErrorToast = require('../showToast').showErrorToast
+      Updates = require('expo-updates')
 
-    await expect(client.mutate({ mutation: createPhotoDoc, variables: { photoId: 'p-1', uuid: 'u-1' } }))
-      .rejects.toThrow(ATTESTATION_REQUIRED_ERROR)
-    await flush()
+      const client = makeClient(({ subscriber }) => {
+        subscriber.error(rejection())
+      })
 
-    expect(showErrorToast).not.toHaveBeenCalled()
-    jest.advanceTimersByTime(5_000)
-    expect(Updates.reloadAsync).not.toHaveBeenCalled()
-    expect(attestationRecovery.isAttestationEpisodeOpen()).toBe(false)
+      await expect(client.mutate({ mutation: doc, variables: vars }))
+        .rejects.toThrow(ATTESTATION_REQUIRED_ERROR)
+      await flush()
+
+      expect(showErrorToast).not.toHaveBeenCalled()
+      jest.advanceTimersByTime(5_000)
+      expect(Updates.reloadAsync).not.toHaveBeenCalled()
+      expect(attestationRecovery.isAttestationEpisodeOpen()).toBe(false)
+    }
   })
 
   test('INV-5: non-attestation errors and non-gated operations pass through untouched', async () => {

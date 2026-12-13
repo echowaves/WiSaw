@@ -47,9 +47,14 @@ function pickError (values) {
 }
 
 function graphQLErrorsMessage (value) {
-  const graphQLErrors = value.graphQLErrors
-  if (!Array.isArray(graphQLErrors) || graphQLErrors.length === 0) return null
-  return firstText(graphQLErrors.map((graphQLError) => graphQLError?.message)) || null
+  // Two carriers: Apollo Client 3's ApolloError.graphQLErrors and Client 4's
+  // CombinedGraphQLErrors.errors (what client.mutate rejects with, and what
+  // the recovery link fires for the dominant errorPolicy:'none' path).
+  const list = Array.isArray(value.graphQLErrors) ? value.graphQLErrors
+    : Array.isArray(value.errors) ? value.errors
+    : null
+  if (!list || list.length === 0) return null
+  return firstText(list.map((graphQLError) => graphQLError?.message)) || null
 }
 
 function networkErrorMessage (value) {

@@ -106,3 +106,12 @@ Session: e1156934-a5f7-4a85-ade7-aee775b1105f · Timestamp: 2026-12-13T12:50:00-
 - Action: User confirmed Block 4 after the second-opinion move (000c01f1).
 - Result: Block 4 checked; Block 5 presented. Tree clean at accept.
 - Open: Block 5 confirmation.
+
+## 13 — Block 5 — Second opinion move + drift fixes
+
+Session: e1156934-a5f7-4a85-ade7-aee775b1105f · Timestamp: 2026-12-13T13:10:00-05:00
+
+- Action: Fresh subagent audited the rejection UX against DESIGN.md/EXPERIENCE.md. Q1/Q2/Q4/Q6 hold; Q3 holds-with-caveat (carry-all false-branch toasts rely on per-site rethrow); Q5 FAILS on two contract drifts.
+- Result: Drift 1 (detail sheet shows "Unknown error" on the dominant link path — extractErrorReason read only .graphQLErrors, not Client 4's .errors carrier) FIXED in showErrorToast.js graphQLErrorsMessage. Drift 2 (queue-origin addPhotoToWave fired the link's wrong "Not saved" variant before the site's catch; deferredToast was dead) FIXED per user choice: link now skips addPhotoToWave too (QUEUE_OWNED_MUTATIONS = createPhoto + addPhotoToWave), the queue site owns the episode with the queue variant + its accurate copy. Accepted tradeoff recorded in code: non-queue wave-add callers keep their own error toasts and forgo auto-relaunch. Tests updated (skip test now covers both queue-owned mutations; S-07 asserts no deferredToast). Suite 252/253 (pre-existing baseline failure); lint clean.
+- Evidence: src/utils/showErrorToast.js (graphQLErrorsMessage); src/utils/attestationRecovery.js (QUEUE_OWNED_MUTATIONS); src/screens/PhotosList/upload/photoUploadService.js (wave-add catch); updated tests.
+- Open: Block 5 confirmation.

@@ -197,12 +197,20 @@ export async function handleAttestationRejection (error, { variant = 'main', top
 }
 
 // Recovery link on the shared client: observes gated mutation results and fires
-// the episode handler. createPhoto is the ONE named skip — it only ever reaches
-// the gate through the upload queue, whose replay path owns variant C itself
-// (photoUploadService). Errors and error results pass through untouched (INV-3).
+// the episode handler. Two named skips, both queue-owned on the path that
+// matters (photoUploadService): createPhoto (the queue recognizes the rejection
+// and keeps the item queued under variant C) and addPhotoToWave (a queue-origin
+// wave-add rejection means the photo WAS saved — only the association failed —
+// so the link's "Not saved" copy would be wrong; the site shows its accurate
+// copy instead). Non-queue addPhotoToWave callers keep their own error toasts;
+// they forgo the auto-relaunch recovery, an accepted tradeoff (walkthrough
+// second opinion, 2026-12-13). Errors and error results pass through untouched
+// (INV-3).
+const QUEUE_OWNED_MUTATIONS = new Set(['createPhoto', 'addPhotoToWave'])
+
 export const attestationRecoveryLink = new ApolloLink((operation, forward) => {
   const name = getSingleMutationName(operation.query)
-  if (!name || !GATED_MUTATION_NAMES.has(name) || name === 'createPhoto') {
+  if (!name || !GATED_MUTATION_NAMES.has(name) || QUEUE_OWNED_MUTATIONS.has(name)) {
     return forward(operation)
   }
   return new Observable((subscriber) => {
