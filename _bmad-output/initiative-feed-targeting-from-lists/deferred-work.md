@@ -30,3 +30,7 @@
 ## Deferred from: backend gate formal review (2026-12-13)
 
 - WiSaw.cdk `_bmad-output/plan-attested-mutations-backend-gate.md` frontmatter is stale (`review: 'pending'`, `lenses_ran: []`) while the same file records a completed four-lens review — status-driven tooling could misread it. Fix: update the frontmatter when the backend prompt below is applied. Source: backend-scoped code review triage F4.
+
+## Deferred from: rejection-UX formal review (2026-12-13)
+
+- The recovery link skips addPhotoToWave (QUEUE_OWNED_MUTATIONS), so the 5 non-queue wave-add call sites (PhotoSelectionMode/index.js:134, UngroupedPhotosCard/index.js:109, hooks/usePhotoActions.js:170 and :226, WavesHub) get no episode toast and no auto-relaunch on an attestation rejection — they keep their own generic error toast only. Accepted tradeoff (restoring coverage needs call-context the link lacks); revisit if the hitl forced-rejection run shows users stranded on those flows. Triage ref F2.

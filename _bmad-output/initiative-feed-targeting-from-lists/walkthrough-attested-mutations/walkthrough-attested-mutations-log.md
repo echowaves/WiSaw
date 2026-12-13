@@ -115,3 +115,12 @@ Session: e1156934-a5f7-4a85-ade7-aee775b1105f · Timestamp: 2026-12-13T13:10:00-
 - Result: Drift 1 (detail sheet shows "Unknown error" on the dominant link path — extractErrorReason read only .graphQLErrors, not Client 4's .errors carrier) FIXED in showErrorToast.js graphQLErrorsMessage. Drift 2 (queue-origin addPhotoToWave fired the link's wrong "Not saved" variant before the site's catch; deferredToast was dead) FIXED per user choice: link now skips addPhotoToWave too (QUEUE_OWNED_MUTATIONS = createPhoto + addPhotoToWave), the queue site owns the episode with the queue variant + its accurate copy. Accepted tradeoff recorded in code: non-queue wave-add callers keep their own error toasts and forgo auto-relaunch. Tests updated (skip test now covers both queue-owned mutations; S-07 asserts no deferredToast). Suite 252/253 (pre-existing baseline failure); lint clean.
 - Evidence: src/utils/showErrorToast.js (graphQLErrorsMessage); src/utils/attestationRecovery.js (QUEUE_OWNED_MUTATIONS); src/screens/PhotosList/upload/photoUploadService.js (wave-add catch); updated tests.
 - Open: Block 5 confirmation.
+
+## 14 — Block 5 — Formal review move + patches
+
+Session: e1156934-a5f7-4a85-ade7-aee775b1105f · Timestamp: 2026-12-13T15:20:00-05:00
+
+- Action: Four-lens formal review of the app src/ diff since the story-3.1 baseline (no-plan mode; intent = story 3.1 EARS + DESIGN/EXPERIENCE contracts). 15 raw -> 4 dedup (1 high, 2 medium, 1 low), 8 rejected with evidence.
+- Result: User chose apply-every-patch. F1 (high, regression from c558f389: false "Photo kept" toast on queue wave-add) fixed — site marks episode via deferredToast, accurate info copy only. F3 (medium: .errors carrier untested) fixed — showToast.test.js case added. F4 (low: stale comments/inverted assertion) fixed. F2 (medium: link-skip strips recovery from 5 non-queue wave-add callers) deferred to deferred-work.md per recommendation (a). Committed 3ef1459e. Suite 253/254 (pre-existing baseline failure); lint clean on touched files.
+- Evidence: commit 3ef1459e; deferred-work.md entry.
+- Open: Block 5 confirmation.
