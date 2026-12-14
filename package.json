@@ -15,6 +15,7 @@
     "start": "npx expo start --dev-client",
     "ios": "sh scripts/dev-env.sh node scripts/run-ios.js",
     "ios:run": "sh scripts/dev-env.sh npx expo run:ios --device",     
+    "android:run": "sh scripts/dev-env.sh npx expo run:android --device",
     "android": "sh scripts/dev-env.sh npx expo run:android",
     "build": "source .env && node scripts/sync-eas-env.js && eas build",
     "publish:prod": "source .env && eas update --branch production",
