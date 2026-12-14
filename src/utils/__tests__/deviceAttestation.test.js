@@ -4,6 +4,10 @@
 // pinned here: skip when a record already exists (B-2), bypass silently on unsupported
 // devices/platforms (B-3), the iOS challenge-attest-record flow with a persisted
 // record (B-1), and key-loss/verification-failure recovery (B-5 + silent retry).
+// The native failure rule follows Expo's attestKeyAsync contract: only
+// serverUnavailable keeps the key; every other native code (invalidInput included —
+// 2026-12-14 prod diagnosis) discards it and re-mints once, and the deferred log
+// line carries the code for prod diagnostics.
 
 global.__DEV__ = false
 
@@ -379,6 +383,61 @@ describe('attestAtLaunch — iOS', () => {
     expect(AppIntegrity.generateKeyAsync).toHaveBeenCalled()
     const recordVars = challengeCalls[1]
     expect(recordVars).toMatchObject({ attestation: 'fresh-attestation', keyId: 'fresh-key-id' })
+  })
+
+  // Expo's attestKeyAsync contract (2026-12-14 prod diagnosis widened the rule):
+  // serverUnavailable keeps the key; every other native failure discards it.
+  it('regenerates the key once when Apple rejects the proof with invalidInput', async () => {
+    AppIntegrity.attestKeyAsync
+      .mockRejectedValueOnce(Object.assign(new Error('Invalid input provided'), { code: 'ERR_APP_INTEGRITY_INVALID_INPUT' }))
+      .mockResolvedValue('fresh-attestation')
+    AppIntegrity.generateKeyAsync.mockResolvedValue('fresh-key-id')
+
+    await attestAtLaunch(UUID)
+
+    expect(AppIntegrity.generateKeyAsync).toHaveBeenCalled()
+    expect(AppIntegrity.attestKeyAsync).toHaveBeenCalledTimes(2)
+    expect(AppIntegrity.attestKeyAsync).toHaveBeenLastCalledWith('fresh-key-id', NONCE)
+    const recordVars = challengeCalls[1]
+    expect(recordVars).toMatchObject({ attestation: 'fresh-attestation', keyId: 'fresh-key-id' })
+  })
+
+  it('keeps the same key and defers when the native failure is serverUnavailable', async () => {
+    AppIntegrity.attestKeyAsync.mockRejectedValue(
+      Object.assign(new Error('Server unavailable'), { code: 'ERR_APP_INTEGRITY_SERVER_UNAVAILABLE' })
+    )
+
+    await expect(attestAtLaunch(UUID)).resolves.toBeUndefined()
+
+    // A network blip must not burn the key: next launch retries with the SAME key.
+    expect(AppIntegrity.generateKeyAsync).not.toHaveBeenCalled()
+    expect(AppIntegrity.attestKeyAsync).toHaveBeenCalledTimes(1)
+    expect(AppIntegrity.attestKeyAsync).toHaveBeenCalledWith('stored-key-id', NONCE)
+    // Silent by design: no record written, the (absent) record cleared for next launch.
+    expect(SecureStore.setItemAsync).not.toHaveBeenCalledWith(
+      CONST.ATTESTATION_RECORD_KEY,
+      expect.anything()
+    )
+    expect(SecureStore.deleteItemAsync).toHaveBeenCalledWith(CONST.ATTESTATION_RECORD_KEY)
+  })
+
+  it('the deferred log line carries the native code when one is present', async () => {
+    const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {})
+    AppIntegrity.attestKeyAsync.mockRejectedValue(
+      Object.assign(new Error('Invalid input provided'), { code: 'ERR_APP_INTEGRITY_INVALID_INPUT' })
+    )
+    AppIntegrity.generateKeyAsync.mockResolvedValue('fresh-key-id')
+
+    try {
+      await expect(attestAtLaunch(UUID)).resolves.toBeUndefined()
+
+      const deferredLine = logSpy.mock.calls
+        .map((args) => args.join(' '))
+        .find((line) => line.startsWith('Device attestation deferred to next launch:'))
+      expect(deferredLine).toContain('ERR_APP_INTEGRITY_INVALID_INPUT')
+    } finally {
+      logSpy.mockRestore()
+    }
   })
 })
 

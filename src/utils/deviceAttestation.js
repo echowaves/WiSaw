@@ -249,10 +249,24 @@ async function fetchChallenge (uuid, platform, deviceUUID, nickName, secret) {
   return nonce
 }
 
-const isInvalidKeyError = (error) => {
+// The code the native module carries across the bridge (the IntegrityException's
+// `code`: ERR_APP_INTEGRITY_* — @expo/app-integrity/ios/IntegrityErrorCodes.swift).
+// Normalized to string-or-null: an empty-string code must read as ABSENT at both
+// log sites, which nullish coalescing alone would not guarantee.
+const nativeErrorCode = (error) => {
   const code = error?.code ?? error?.nativeError?.code
-  return code === 'ERR_APP_INTEGRITY_INVALID_KEY'
+  return typeof code === 'string' && code !== '' ? code : null
 }
+
+// Expo's documented attestKeyAsync recovery contract: ERR_APP_INTEGRITY_SERVER_UNAVAILABLE
+// is a network blip — retry later with the SAME key; any other error means discard the
+// key identifier and mint a fresh one. The old rule re-minted only invalidKey, so a
+// device rejected with invalidInput (2026-12-14 prod diagnosis: an Apple-side rejection
+// despite well-formed inputs) re-attested with the same rejected key every launch —
+// a permanent, self-inflicted attestation failure while the mutation gate rejected
+// everything downstream.
+const isServerUnavailableError = (error) =>
+  nativeErrorCode(error) === 'ERR_APP_INTEGRITY_SERVER_UNAVAILABLE'
 
 async function attestIOS (nonce) {
   let keyId = await ensureKeyId()
@@ -262,10 +276,17 @@ async function attestIOS (nonce) {
     const attestation = await AppIntegrity.attestKeyAsync(keyId, nonce)
     return { attestation, keyId }
   } catch (error) {
-    // A superseded enclave key (reinstall, key loss) means the stored id is no
-    // longer valid — mint a fresh one and attest once more before giving up.
-    if (!isInvalidKeyError(error)) throw error
-    console.log('Attestation key superseded, regenerating once')
+    // A network blip keeps the key valid — defer to next launch with the same key.
+    if (isServerUnavailableError(error)) throw error
+    // Any other native failure (invalidKey, invalidInput, system, unknown): the key
+    // is suspect — mint a fresh one and attest once more. Bounded: a second failure
+    // propagates; there is no loop. The code rides in the log so prod diagnostics
+    // can tell invalidInput from invalidKey from a non-native failure.
+    console.log(
+      'Attestation failed, regenerating key once:',
+      nativeErrorCode(error) ?? 'no code',
+      error?.message ?? error
+    )
     keyId = await mintKeyId()
     const attestation = await AppIntegrity.attestKeyAsync(keyId, nonce)
     return { attestation, keyId }
@@ -441,8 +462,18 @@ export async function attestAtLaunch (uuid, presented = null) {
       await attestOnce(uuid, presented)
     } catch (error) {
       // A rejected proof usually means the stored key was superseded (reinstall, key
-      // loss) — drop the record so the next launch regenerates and re-attests.
-      console.log('Device attestation deferred to next launch:', error?.message ?? error)
+      // loss) — drop the record so the next launch regenerates and re-attests. The
+      // native code rides along when present: this line is the prod diagnostic the
+      // incident record's checks grep, and the code alone distinguishes invalidInput
+      // from invalidKey from a non-native failure without a dev build attached.
+      const code = nativeErrorCode(error)
+      // String() coercion keeps the never-throws contract even for exotic thrown
+      // values — template interpolation of a Symbol would throw inside this catch.
+      const message = error?.message ?? String(error)
+      console.log(
+        'Device attestation deferred to next launch:',
+        code ? `${code}: ${message}` : message
+      )
       await clearStoredRecord()
     }
   })()
