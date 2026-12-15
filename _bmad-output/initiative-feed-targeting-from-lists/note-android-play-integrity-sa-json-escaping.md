@@ -53,6 +53,13 @@ then `cdk deploy` (manual, by the user). Synth embeds the exact file content —
    (internal track), the same shape as iOS TestFlight.
 3. Success → `Device attestation recorded for platform android` + a `DeviceAttestations` row.
 
+## Result (2026-12-15 00:53 UTC)
+
+Outcome 2 confirmed. After the `.env.prod` file-read fix + redeploy, the same Android dev build now fails
+with `Play Integrity app recognition verdict failed` (nonce consumed — the infrastructure path is fully
+working end to end: parse → OAuth → decode → verdict). A sideloaded debug APK is permanently UNRECOGNIZED;
+Android verification requires a Play-distributed build (internal testing track), mirroring iOS TestFlight.
+
 ## Optional hardening (backend prompt candidate)
 
 Extend `lib/utilities/attestationEnv.ts` to `JSON.parse`-validate `GOOGLE_SERVICE_ACCOUNT_JSON` at synth
