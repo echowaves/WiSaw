@@ -49,6 +49,7 @@ Photo-and-wave social app in React Native — Expo SDK 58, React Native 0.88, Ex
 - Theme tokens: `LIGHT_THEME` and `DARK_THEME` in `src/theme/sharedStyles.js`.
 - GraphQL schema: `../WiSaw.cdk/graphql/schema.graphql`.
 - Device attestation spans both repos (branch `feat/device-bound-capture`): the app attests at launch (`src/utils/deviceAttestation.js`, silent retry-by-relaunch). Secret ops interact with it in `src/screens/Secret/reducer.js`: nick+secret are human-held — never persist them (the `SECRET_KEY` delete is legacy cleanup only); `registerSecret` carries the device's `deviceUUID` so the backend can write a short-lived single-use join grant; `resetSecret(uuid, nickName, deviceUUID, platform, newSecret)` is the attestation-gated forgotten-secret reset — rejection or a non-`true` payload aborts before ANY local key is touched; `recordDeviceAttestation`'s `Boolean!` result must be checked (`!== true` throws). After a successful register, reset, or detach the app re-runs `attestAtLaunch` immediately in-session (reset clears the record unconditionally first — decision 4 of the reset plan was renegotiated 2026-12-10); `updateSecret` rotation deliberately keeps the attestation. Backend controllers: `../WiSaw.cdk/lambda-fns/controllers/attestation/` and `secrets/`. Plans: `_bmad-output/initiative-feed-targeting-from-lists/plan-attestation-join-and-gated-reset.md` (app; the backend brief sits beside it), `../WiSaw.cdk/_bmad-output/plan-attestation-join-and-gated-reset.md`, and the older `plan-attestation-reset-on-secret-change.md` pair.
+- Crash reporting: `expo-observe` (EAS Observe, first-party) — root layout wrapped with `ObserveRoot.wrap` in `app/_layout.tsx`; unhandled JS errors and native crashes are recorded automatically, no DSN or third party. Production EAS builds upload source maps + debug symbols (`eas.json`); `npm run publish:prod` passes `--upload-source-maps`. Native crash capture needs a fresh native build (instrumentation ships with the binary).
 - Specs: `docs/specs/<feature>/spec.md` is current EARS-style, but some name deleted files — trust the source over a spec. Top-level `docs/*.md` are dated fix summaries, not guidance.
 
 ## Running and verifying
@@ -60,7 +61,7 @@ Photo-and-wave social app in React Native — Expo SDK 58, React Native 0.88, Ex
 
 ## Conventions that differ from defaults
 
-- Pin non-Expo packages exactly; `~` is correct for Expo-SDK-managed modules (expo, expo-router, the `expo-*` set, gesture-handler, screens) because Expo's own tooling writes it.
+- Pin every dependency exactly (no `^`/`~`/`*` ranges) — supply-chain hardening, `_bmad/custom/rules.toml`. Expo tooling (e.g. `npx expo install`) writes `~` ranges; rewrite them to the exact number before committing.
 - Identity and device secrets go to `expo-secure-store`, not `expo-storage`; grouping state uses AsyncStorage in `src/utils/groupingStorage.js`.
 - Images use `expo-cached-image`, except bundled assets and `file://` paths, which `CachedImage` rejects.
 - Namespace imports are the idiom — `import * as CONST from '../../src/consts'`, `* as STATE from '../state'` — and imports are relative: no path aliases are configured.

@@ -13,7 +13,14 @@
       "channel": "preview"
     },
     "production": {
-      "channel": "production"
+      "channel": "production",
+      "uploadSourceMaps": true,
+      "android": {
+        "uploadDebugSymbols": true
+      },
+      "ios": {
+        "uploadDebugSymbols": true
+      }
     }
   }
 }
