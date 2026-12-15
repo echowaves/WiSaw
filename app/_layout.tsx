@@ -3,6 +3,7 @@ import 'react-native-get-random-values' // Must be imported before uuid
 import NetInfo from '@react-native-community/netinfo'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { Stack } from 'expo-router'
+import { ObserveRoot } from 'expo-observe'
 import { StatusBar } from 'expo-status-bar'
 import { getDefaultStore, useAtom, useAtomValue, useSetAtom } from 'jotai'
 import { useEffect, useState } from 'react'
@@ -69,7 +70,7 @@ const DetailToast = ({ props, ...rest }: any) => {
 const toastConfig = { success: DetailToast, error: DetailToast, info: DetailToast }
 
 
-export default function RootLayout (): JSX.Element {
+function RootLayout (): JSX.Element {
   const [uuid, setUuid] = useAtom(STATE.uuid)
   const [nickName, setNickName] = useAtom(STATE.nickName)
   const [isDarkMode, setIsDarkMode] = useAtom(STATE.isDarkMode)
@@ -306,3 +307,8 @@ export default function RootLayout (): JSX.Element {
     </GestureHandlerRootView>
   )
 }
+
+// EAS Observe: wraps the root so unhandled JS errors and native crashes are
+// recorded and reported (docs.expo.dev/eas/observe/errors). Instrumentation
+// ships with the native binary — native crash capture needs a fresh build.
+export default ObserveRoot.wrap(RootLayout)
