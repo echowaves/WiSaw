@@ -22,3 +22,15 @@
 - source_plan: `_bmad-output/initiative-feed-targeting-from-lists/plan-attestation-join-and-gated-reset.md`
   summary: AGENTS.md `bmad:context` block still describes secret reset without the new server-side `resetSecret` attestation gate; refresh it (via bmad-project-context) once the backend half of plan-attestation-join-and-gated-reset lands in WiSaw.cdk.
   evidence: Quick-lens review pass 1, deferred per step-04 rules (fix edits an agent-context file, and the block is refresh-managed); the gate is only authoritative once the backend `resetSecret` mutation ships, so the app-side note would describe a half-shipped invariant until then.
+
+## Deferred from: code review (2026-12-13)
+
+- deleteFriendship (src/screens/FriendsList/friends_helper.js) cleans the local contact store BEFORE the network call, so an attestation-rejected (or any failed) delete leaves the friend removed locally while the server keeps the friendship. Pre-existing ordering, not caused by feat/attested-mutations; the gate makes rejections more frequent only for stale clients. Fix idea: move local cleanup after the confirmed server delete, or compensate on failure. Source: branch-level code review of feat/attested-mutations (triage F3).
+
+## Deferred from: backend gate formal review (2026-12-13)
+
+- WiSaw.cdk `_bmad-output/plan-attested-mutations-backend-gate.md` frontmatter is stale (`review: 'pending'`, `lenses_ran: []`) while the same file records a completed four-lens review — status-driven tooling could misread it. Fix: update the frontmatter when the backend prompt below is applied. Source: backend-scoped code review triage F4.
+
+## Deferred from: rejection-UX formal review (2026-12-13)
+
+- The recovery link skips addPhotoToWave (QUEUE_OWNED_MUTATIONS), so the 5 non-queue wave-add call sites (PhotoSelectionMode/index.js:134, UngroupedPhotosCard/index.js:109, hooks/usePhotoActions.js:170 and :226, WavesHub) get no episode toast and no auto-relaunch on an attestation rejection — they keep their own generic error toast only. Accepted tradeoff (restoring coverage needs call-context the link lacks); revisit if the hitl forced-rejection run shows users stranded on those flows. Triage ref F2.

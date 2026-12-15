@@ -5,6 +5,9 @@ import { setContext } from '@apollo/client/link/context'
 
 import { ApolloClient, HttpLink, InMemoryCache } from '@apollo/client'
 
+import { createDeviceUUIDLink } from './utils/gatedMutationLink'
+import { attestationRecoveryLink } from './utils/attestationRecovery'
+
 // import { getMainDefinition } from '@apollo/client/utilities'
 
 import Constants from 'expo-constants'
@@ -139,6 +142,15 @@ const authLink = setContext((_, { headers }) => {
 //   }
 // })
 
+// Attaches the device's stored deviceUUID (and rewrites the operation document to
+// bind it) to the 30 gated mutations — see utils/gatedMutationLink.js. The getter
+// is a function-scoped require: deviceAttestation.js imports consts.js at top
+// level, and importing it here at top level would create a cycle.
+const deviceUUIDLink = createDeviceUUIDLink(async () => {
+  const { getStoredDeviceUUID } = require('./utils/deviceAttestation')
+  return getStoredDeviceUUID()
+})
+
 const httpLink = new HttpLink({
   uri: API_URI
 })
@@ -166,7 +178,7 @@ const httpLink = new HttpLink({
 
 export const gqlClient = new ApolloClient({
   // link,
-  link: authLink.concat(httpLink),
+  link: authLink.concat(deviceUUIDLink).concat(attestationRecoveryLink).concat(httpLink),
   cache: new InMemoryCache(),
   defaultOptions: {
     query: { fetchPolicy: 'no-cache' },

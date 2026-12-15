@@ -1,0 +1,27 @@
+# Entries of epic-attestation-gate, in build order.
+
+[[entry]]
+id = 1
+type = "spike"
+title = "Settled per-mutation proof mechanism"
+description = "Teams know exactly what proof the app attaches to a mutation and how the backend verifies it, written as one design record ready to code against."
+verify = "A design record exists in the repo pinning wire format, verification rule, freshness bound, and offline-queue behavior, and the user has accepted it."
+covers = ["E01-REQ-03"]
+invariants = []
+after = []
+hitl = true
+risk = "medium"
+references = ["source — ../WiSaw.cdk/lambda-fns/controllers/attestation/recordDeviceAttestation.ts (iOS publicKey storage)", "source — ../WiSaw.cdk/lambda-fns/controllers/attestation/_attestation.ts (gate and row-check helpers)", "source — ../WiSaw.cdk/migrations/20261206120001-create-device-attestations.js (DeviceAttestations shape)"]
+
+[[entry]]
+id = 2
+type = "story"
+title = "Backend enforces the gate on every gated mutation"
+description = "Every state-changing mutation except revokeDeviceAttestation is rejected without a valid proof bound to the acting identity, and attested devices pass unchanged. Implements the mechanism spike 1 settles."
+verify = "The backend test suite shows a proofless gated request rejected with the distinguishable error, a mismatched proof rejected, a valid proof accepted, and revokeDeviceAttestation passing in every attestation state."
+covers = ["E01-REQ-01", "E01-REQ-02", "E01-REQ-04", "E01-REQ-05", "E01-REQ-06", "E01-REQ-07"]
+okrs = ["OKR-1", "OKR-3"]
+invariants = ["INV-1", "INV-2", "INV-3", "INV-5"]
+after = [1]
+hitl = false
+risk = "high"

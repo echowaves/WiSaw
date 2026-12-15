@@ -41,6 +41,12 @@ jest.mock('../../../../utils/showToast', () => ({
   showInfoToast: jest.fn(),
   showErrorToast: jest.fn()
 }))
+// The recovery util pulls in async-storage (ESM-only) and expo-updates natively;
+// these suites exercise the service's recognition branch, not the recovery
+// episode itself (covered in src/utils/__tests__/attestationRecovery.test.js).
+jest.mock('../../../../utils/attestationRecovery', () => ({
+  handleAttestationRejection: jest.fn(async () => true)
+}))
 jest.mock('../../../../consts', () => ({
   PENDING_UPLOADS_KEY: 'PENDING_UPLOADS',
   PENDING_UPLOADS_FOLDER: {
@@ -104,6 +110,8 @@ const {
   recoverStagedVideo
 } = require('../photoUploadService')
 const { Storage } = require('expo-storage')
+const { handleAttestationRejection } = require('../../../../utils/attestationRecovery')
+const { showErrorToast, showInfoToast } = require('../../../../utils/showToast')
 const VideoThumbnails = require('expo-video-thumbnails')
 const { CacheManager } = require('expo-cached-image')
 const { Image } = require('react-native')
@@ -298,5 +306,147 @@ describe('video staging recovery', () => {
 
     expect(gqlClient.mutate).not.toHaveBeenCalled()
     expect(fetch).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('attestation-gate rejection during queue replay (S-05/S-06)', () => {
+  const { ATTESTATION_REQUIRED_ERROR } = require('../../../../utils/gatedMutationLink')
+
+  const attestationRejection = () => Object.assign(
+    new Error(ATTESTATION_REQUIRED_ERROR),
+    { errors: [{ message: ATTESTATION_REQUIRED_ERROR }] }
+  )
+
+  const makePhotoItem = (overrides = {}) => ({
+    photoId: 'fixed-photo-id',
+    localImageName: 'capture.jpg',
+    originalCameraUrl: 'file:///docs/pendingUploads/fixed-photo-id.src',
+    localImgUrl: 'file:///docs/pendingUploads/generated.webp',
+    localThumbUrl: 'file:///docs/pendingUploads/generated-thumb.webp',
+    type: 'image',
+    location: { coords: { latitude: 40.7, longitude: -74.0 } },
+    ...overrides
+  })
+
+  beforeEach(() => {
+    handleAttestationRejection.mockClear()
+    showErrorToast.mockClear()
+    showInfoToast.mockClear()
+  })
+
+  it('createPhoto rejection fires variant C, keeps the item queued, and shows no generic toast', async () => {
+    const item = makePhotoItem()
+    mockState.queue = [item]
+    gqlClient.mutate.mockRejectedValue(attestationRejection())
+
+    await expect(processCompleteUpload({ item, uuid: 'device-uuid', topOffset: 137 }))
+      .resolves.toBeNull()
+
+    expect(handleAttestationRejection).toHaveBeenCalledTimes(1)
+    expect(handleAttestationRejection.mock.calls[0][1]).toMatchObject({ variant: 'queue', topOffset: 137 })
+    // S-06: the rejection is recognized BEFORE the generic catches — no
+    // 'Unable to create photo', no retry-style 'Upload delayed' follow-up.
+    expect(showErrorToast).not.toHaveBeenCalled()
+    expect(showInfoToast).not.toHaveBeenCalled()
+    // S-05: the item was never removed or rewritten — it stays queued.
+    expect(mockState.queue).toEqual([item])
+  })
+
+  it('a batch of replays each delegates to the recovery handler (episode dedupe is the handler’s job)', async () => {
+    const first = makePhotoItem()
+    const second = makePhotoItem({ photoId: 'p-2', localImageName: 'second.jpg' })
+    mockState.queue = [first, second]
+    gqlClient.mutate.mockRejectedValue(attestationRejection())
+
+    await expect(processCompleteUpload({ item: first, uuid: 'device-uuid' })).resolves.toBeNull()
+    await expect(processCompleteUpload({ item: second, uuid: 'device-uuid' })).resolves.toBeNull()
+
+    expect(handleAttestationRejection).toHaveBeenCalledTimes(2)
+    expect(showErrorToast).not.toHaveBeenCalled()
+    expect(mockState.queue).toEqual([first, second])
+  })
+
+  it('an outer-catch attestation rejection is also recognized before the generic toast', async () => {
+    // INACTIVE-photo path: updateQueueItem's write throws the rejection, which
+    // lands in processCompleteUpload's outer catch (not any inner one).
+    const item = makePhotoItem()
+    mockState.queue = [item]
+    gqlClient.query.mockImplementation(async ({ query }) => (
+      query[0].includes('generateUploadUrl')
+        ? { data: { generateUploadUrl: 'https://upload.invalid/signed' } }
+        : { data: { getPhotoById: { id: item.photoId, active: false, width: 1280, height: 720 } } }
+    ))
+    mockState.setItemImpl = async () => {
+      throw attestationRejection()
+    }
+
+    await expect(processCompleteUpload({ item, uuid: 'device-uuid' })).resolves.toBeNull()
+
+    expect(handleAttestationRejection).toHaveBeenCalledTimes(1)
+    expect(handleAttestationRejection.mock.calls[0][1]).toMatchObject({ variant: 'queue' })
+    expect(showErrorToast).not.toHaveBeenCalled()
+  })
+
+  it('INV-5: ordinary generatePhoto failures keep their existing behavior', async () => {
+    const item = makePhotoItem()
+    mockState.queue = [item]
+    gqlClient.mutate.mockRejectedValue(new Error('Server exploded'))
+
+    await expect(processCompleteUpload({ item, uuid: 'device-uuid' })).resolves.toBeNull()
+
+    expect(handleAttestationRejection).not.toHaveBeenCalled()
+    expect(showErrorToast).toHaveBeenCalledTimes(1)
+    expect(showErrorToast.mock.calls[0][0]).toBe('Unable to create photo')
+    expect(mockState.queue).toEqual([item])
+  })
+
+  // addPhotoToWave is gated and the recovery link SKIPS it (queue-owned): the
+  // photo WAS uploaded and is already out of the queue (removeFromQueue ran on
+  // S3 success), so neither episode copy ("Not saved" / "Photo kept") is true.
+  // The site marks the episode silently via deferredToast (dedupe, ladder,
+  // relaunch) and keeps its OWN accurate copy as the only toast.
+  const waveAttachFlow = () => {
+    const item = makePhotoItem({ waveUuid: 'wave-uuid' })
+    mockState.queue = [item]
+    // The S3 upload step re-checks existence before PUTting.
+    mockState.existingUris.add(item.localImgUrl)
+    gqlClient.mutate
+      .mockResolvedValueOnce({ data: { createPhoto: { id: 'fixed-photo-id', active: false } } })
+    return item
+  }
+
+  it('S-07: a gated addPhotoToWave rejection marks the episode silently and keeps the site accurate copy', async () => {
+    // The recovery link skips addPhotoToWave (queue-owned). The photo WAS
+    // saved and dequeued, so the site marks the episode with deferredToast (no
+    // false episode toast) and its accurate info copy is the only toast.
+    const item = waveAttachFlow()
+    const rejection = attestationRejection()
+    gqlClient.mutate.mockRejectedValueOnce(rejection)
+
+    await expect(processCompleteUpload({ item, uuid: 'device-uuid', topOffset: 137 }))
+      .resolves.not.toBeNull()
+
+    expect(handleAttestationRejection).toHaveBeenCalledTimes(1)
+    expect(handleAttestationRejection.mock.calls[0][0]).toBe(rejection)
+    expect(handleAttestationRejection.mock.calls[0][1]).toMatchObject({ variant: 'queue', topOffset: 137, deferredToast: true })
+    // The site's accurate copy is the ONLY toast for this rejection.
+    expect(showInfoToast).toHaveBeenCalledTimes(1)
+    expect(showInfoToast.mock.calls[0][1].text2).toBe('Photo uploaded but failed to add to wave.')
+    expect(showErrorToast).not.toHaveBeenCalled()
+    // The photo was uploaded and removed from the queue BEFORE the wave add.
+    expect(mockState.queue).toEqual([])
+  })
+
+  it('S-07: an ordinary addPhotoToWave failure keeps its info toast', async () => {
+    const item = waveAttachFlow()
+    gqlClient.mutate.mockRejectedValueOnce(new Error('Server exploded'))
+
+    await expect(processCompleteUpload({ item, uuid: 'device-uuid', topOffset: 137 }))
+      .resolves.not.toBeNull()
+
+    expect(handleAttestationRejection).not.toHaveBeenCalled()
+    expect(showInfoToast).toHaveBeenCalledTimes(1)
+    expect(showInfoToast.mock.calls[0][0]).toBe('Warning')
+    expect(showInfoToast.mock.calls[0][1]).toMatchObject({ topOffset: 137 })
   })
 })

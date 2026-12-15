@@ -1,0 +1,27 @@
+# Epics of initiative-attested-mutations, in build order.
+
+[[epic]]
+id = 1
+slug = "epic-attestation-gate"
+title = "Backend refuses unattested state mutations"
+description = "Every state-changing GraphQL mutation except revokeDeviceAttestation is verified against the device's live attestation record, and requests without a valid proof are rejected with a distinguishable error."
+covers = ["CAP-1"]
+okrs = ["OKR-1", "OKR-3"]
+
+[[epic]]
+id = 2
+slug = "epic-app-attaches-proofs"
+title = "App carries its attestation proof on every mutation"
+description = "The app attaches its device attestation proof to every outgoing gated mutation without user interaction, so legitimate attested devices pass the backend gate."
+covers = ["CAP-2"]
+okrs = ["OKR-3"]
+after = [{ epic = 1, needs = "the settled per-mutation proof wire format and verification rule" }]
+
+[[epic]]
+id = 3
+slug = "epic-rejection-ux-rollout"
+title = "Users are told when attestation blocks them, and rollout is safe"
+description = "An attestation rejection surfaces to the user as a settled UX, and the rollout protects legitimate devices and in-flight offline work."
+covers = ["CAP-3"]
+okrs = ["OKR-2"]
+after = [{ epic = 1, needs = "the distinguishable attestation error code" }, { epic = 2, needs = "a real end-to-end rejection to shape the UX against" }]

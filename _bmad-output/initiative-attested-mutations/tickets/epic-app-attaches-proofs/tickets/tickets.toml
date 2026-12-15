@@ -1,0 +1,16 @@
+# Entries of epic-app-attaches-proofs, in build order.
+
+[[entry]]
+id = 1
+type = "story"
+title = "Every gated mutation the app issues carries its deviceUUID"
+description = "The app's GraphQL client attaches the stored deviceUUID to every gated mutation automatically — including offline-queued uploads — and the friends_helper delete sends the acting uuid; failures stay distinguishable, never silent."
+verify = "Jest proves the attachment shape on gated mutations (and never on exempt ones), the queue path rides the same client, and a real-device run completes gated mutations against the gated backend."
+covers = ["E02-REQ-01", "E02-REQ-02", "E02-REQ-03", "E02-REQ-04", "E02-REQ-05", "E02-REQ-06"]
+okrs = ["OKR-3"]
+invariants = ["INV-3", "INV-4"]
+after = []
+hitl = true
+risk = "medium"
+context = ["src/consts.js", "src/utils/deviceAttestation.js", "src/screens/FriendsList/friends_helper.js", "src/screens/PhotosList/upload/photoUploadService.js"]
+references = ["parent — _bmad-output/initiative-attested-mutations/tickets/epic-app-attaches-proofs/epic-app-attaches-proofs.md", "architecture — _bmad-output/initiative-attested-mutations/tickets/epic-attestation-gate/design-per-mutation-proof-mechanism.md (Option B wire format)", "source — ../WiSaw.cdk/graphql/schema.graphql (the 30 gated mutation names; the six exempt carry no deviceUUID argument)"]

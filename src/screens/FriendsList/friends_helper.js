@@ -3,6 +3,7 @@ import { gql } from '@apollo/client'
 import { Storage } from 'expo-storage'
 import * as SecureStore from 'expo-secure-store'
 import * as CONST from '../../consts'
+import { isAttestationRequiredError } from '../../utils/gatedMutationLink'
 // TODO: in 2028 cleanup migration logic from expo-starage to secure store, and only use secure store for friends list. This will simplify the code and reduce potential points of failure. For now, we have to support both due to existing users having data in expo-storage.
 export const testStorage = async () => {
   try {
@@ -77,7 +78,7 @@ export const addFriendshipLocally = async ({ friendshipUuid, contactName }) => {
   }
 }
 
-export const deleteFriendship = async ({ friendshipUuid }) => {
+export const deleteFriendship = async ({ friendshipUuid, uuid }) => {
   // cleanup local contact from both stores
   const key = `${CONST.FRIENDSHIP_PREFIX}${friendshipUuid}`
   try {
@@ -94,12 +95,16 @@ export const deleteFriendship = async ({ friendshipUuid }) => {
   const { deleteFriendship: deleteFriendshipResult } = (
     await CONST.gqlClient.mutate({
       mutation: gql`
-        mutation deleteFriendship($friendshipUuid: String!) {
-          deleteFriendship(friendshipUuid: $friendshipUuid)
+        mutation deleteFriendship($friendshipUuid: String!, $uuid: String!) {
+          deleteFriendship(friendshipUuid: $friendshipUuid, uuid: $uuid)
         }
       `,
       variables: {
-        friendshipUuid
+        friendshipUuid,
+        // `uuid` is the acting identity (distinct from the deviceUUID the link
+        // attaches); the schema requires it on every mutation since the
+        // 2026-12-12 backend bug fix.
+        uuid
       }
     })
   ).data
@@ -280,9 +285,18 @@ export const getEnhancedListOfFriendships = async ({ uuid }) => {
 // Function to remove a friend (wrapper around deleteFriendship)
 export const removeFriend = async ({ uuid, friendshipUuid }) => {
   try {
-    await deleteFriendship({ friendshipUuid })
+    await deleteFriendship({ friendshipUuid, uuid })
     return true
   } catch (error) {
+    // Attestation rejections must NOT become `false`: the false-branch toast in
+    // FriendsList carries no err object, so the episode suppression in the toast
+    // layer could never recognize it. Rethrow so the screen's err-carrying catch
+    // handles it and the central episode toast stays the only one.
+    if (isAttestationRequiredError(error)) {
+      // eslint-disable-next-line no-console
+      console.error('Attestation rejection removing friend:', error)
+      throw error
+    }
     // eslint-disable-next-line no-console
     console.error('Error removing friend:', error)
     return false
