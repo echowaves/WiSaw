@@ -115,30 +115,35 @@ export default function useFeedLoader (fetchFn, {
   // When a comment is added/deleted, fetch updated photo data
   useEffect(() => {
     return subscribeToPhotoRefresh(({ photoId }) => {
-      // Import here to avoid circular dependency
-      import('../components/Photo/reducer.js').then(({ getPhotoDetails }) => {
-        const uuid = photosList.find(p => p.id === photoId)?.uuid
-        if (uuid) {
-          getPhotoDetails({ photoId, uuid }).then((updated) => {
-            if (updated) {
-              setPhotosList((currentList) =>
-                currentList.map((p) =>
-                  p.id === photoId
-                    ? {
-                        ...p,
-                        commentsCount: updated.comments?.length || 0,
-                        // Keep the feed snapshot count when the details response
-                        // omits watchersCount (pre-`PhotoDetails.watchersCount`)
-                        watchersCount: updated.watchersCount ?? p.watchersCount ?? 0,
-                        lastComment: updated.comments?.[0]?.comment || null
-                      }
-                    : p
-                )
+      // Lazy require at call time: keeps the original deferred module resolution
+      // (the module is always already bundled — Photo imports it statically),
+      // and stays interceptable by jest.mock, which native import() is not.
+      const { getPhotoDetails } = require('../components/Photo/reducer.js')
+      const uuid = photosList.find(p => p.id === photoId)?.uuid
+      if (uuid) {
+        getPhotoDetails({ photoId, uuid }).then((updated) => {
+          if (updated) {
+            const comments = updated.comments || []
+            // The backend returns comments oldest-first (ORDER BY "createdAt" ASC),
+            // so the newest comment — the one the thumb shows — is the last one.
+            const newestComment = comments[comments.length - 1]?.comment || null
+            setPhotosList((currentList) =>
+              currentList.map((p) =>
+                p.id === photoId
+                  ? createFrozenPhoto({
+                    ...p,
+                    commentsCount: comments.length,
+                    // Keep the feed snapshot count when the details response
+                    // omits watchersCount (pre-`PhotoDetails.watchersCount`)
+                    watchersCount: updated.watchersCount ?? p.watchersCount ?? 0,
+                    lastComment: newestComment
+                  })
+                  : p
               )
-            }
-          })
-        }
-      })
+            )
+          }
+        })
+      }
     })
   }, [photosList])
 

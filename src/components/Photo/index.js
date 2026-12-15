@@ -624,6 +624,15 @@ const Photo = ({
     if (onCommentInputToggle && typeof onCommentInputToggle === 'function') {
       onCommentInputToggle(showCommentInput)
     }
+    return () => {
+      // Unmounting (collapsed card, recycled masonry cell, deleted photo) must not
+      // leave the parent thinking this photo's comment input is still open — a stale
+      // flag hides the SearchFab permanently. Re-runs are safe: the cleanup's `false`
+      // and the next effect's value are batched into one commit.
+      if (onCommentInputToggle && typeof onCommentInputToggle === 'function') {
+        onCommentInputToggle(false)
+      }
+    }
   }, [showCommentInput, onCommentInputToggle])
 
   const {

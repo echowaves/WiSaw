@@ -9,6 +9,12 @@ const { act } = TestRenderer
 
 jest.mock('expo-crypto', () => ({ randomUUID: () => 'batch-fixed' }))
 
+// The feed loader lazily requires this module on every refresh event;
+// the mock intercepts the require so tests control the "updated photo details" payload.
+jest.mock('../../components/Photo/reducer.js', () => ({
+  getPhotoDetails: jest.fn()
+}))
+
 const useFeedLoader = require('../useFeedLoader').default
 
 const PAGE_SIZE = 4
@@ -111,5 +117,98 @@ describe('useFeedLoader.loadPagesUpTo', () => {
     })
 
     expect(fetchFn.mock.calls.map(([args]) => args.pageNumber)).toEqual([0, 1, 2, 3])
+  })
+})
+
+describe('useFeedLoader photo refresh', () => {
+  const { getPhotoDetails } = require('../../components/Photo/reducer.js')
+  const { emitPhotoRefresh } = require('../../events/photoRefreshBus')
+
+  const pageWithPhoto = (id) => ({
+    photos: [{ id, uuid: `uuid-${id}`, width: 100, height: 100 }],
+    batch: 'batch-fixed',
+    noMoreData: false,
+    nextPage: null
+  })
+
+  // Each test uses its own photo id: renderLoader never unmounts, so bus
+  // listeners from earlier tests stay subscribed. A stale listener only acts
+  // when it finds the emitted id in its own photosList — unique ids keep the
+  // leaked listeners inert and the shared getPhotoDetails mock call-accurate.
+  const loadOnePhoto = async (id) => {
+    const fetchFn = jest.fn(async () => pageWithPhoto(id))
+    const loader = renderLoader(fetchFn)
+    await act(async () => { await loader.result.reload({}) })
+    return loader
+  }
+
+  // The handler chains a getPhotoDetails() promise and the setPhotosList state
+  // update; setImmediate drains them inside one act().
+  const emitAndFlush = async (photoId) => {
+    await act(async () => {
+      emitPhotoRefresh({ photoId })
+      await new Promise((resolve) => setImmediate(resolve))
+    })
+  }
+
+  beforeEach(() => {
+    getPhotoDetails.mockReset()
+  })
+
+  it('updates the thumb with the newest comment, not the oldest', async () => {
+    // The backend returns comments oldest-first (ORDER BY "createdAt" ASC).
+    getPhotoDetails.mockResolvedValue({
+      comments: [
+        { id: 'c1', comment: 'oldest' },
+        { id: 'c2', comment: 'middle' },
+        { id: 'c3', comment: 'newest' }
+      ],
+      watchersCount: 3
+    })
+    const loader = await loadOnePhoto(11)
+
+    await emitAndFlush(11)
+
+    const photo = loader.result.photosList[0]
+    expect(photo.lastComment).toBe('newest')
+    expect(photo.commentsCount).toBe(3)
+    expect(photo.watchersCount).toBe(3)
+  })
+
+  it('falls back to the newest remaining comment after a delete', async () => {
+    getPhotoDetails.mockResolvedValue({
+      comments: [{ id: 'c1', comment: 'only left' }],
+      watchersCount: 0
+    })
+    const loader = await loadOnePhoto(12)
+
+    await emitAndFlush(12)
+
+    expect(loader.result.photosList[0].lastComment).toBe('only left')
+  })
+
+  it('clears lastComment when the final comment is deleted', async () => {
+    getPhotoDetails.mockResolvedValue({ comments: [], watchersCount: 0 })
+    const loader = await loadOnePhoto(13)
+
+    await emitAndFlush(13)
+
+    const photo = loader.result.photosList[0]
+    expect(photo.lastComment).toBe(null)
+    expect(photo.commentsCount).toBe(0)
+  })
+
+  it('keeps the updated photo protected by the frozen-photo shape', async () => {
+    getPhotoDetails.mockResolvedValue({ comments: [{ id: 'c1', comment: 'x' }], watchersCount: 0 })
+    const loader = await loadOnePhoto(14)
+
+    await emitAndFlush(14)
+
+    // createFrozenPhoto seals width/height; the raw {...p} spread used before
+    // dropped the seal and the read-only flag.
+    const photo = loader.result.photosList[0]
+    expect(Object.isSealed(photo)).toBe(true)
+    expect(photo.width).toBe(100)
+    expect(photo.height).toBe(100)
   })
 })
