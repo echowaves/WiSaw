@@ -2,7 +2,7 @@
 const { version, buildNumber, versionCode } = require('./package.json')
 
 // Dark field sampled from the WiSaw logo; splash and adaptive icon sit on it.
-const BRAND_FIELD = '#01122D'
+const BRAND_FIELD = '#0B1E33'
 
 module.exports = {
   expo: {

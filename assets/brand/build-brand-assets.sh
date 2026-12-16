@@ -32,12 +32,19 @@ magick -size 1254x1254 xc:black \
   -alpha off -blur 0x38 "$MASK"
 magick "$M" "$MASK" -compose CopyOpacity -composite -depth 8 "$EMBLEM"
 
-# App icon and Android adaptive foreground: artwork full-bleed, opaque.
+# App icon: artwork full-bleed, opaque.
 magick "$M" -resize 1024x1024 -background black -flatten -alpha off -depth 8 "$A/icon.png"
-cp "$A/icon.png" "$A/adaptive-icon.png"
+# Android adaptive foreground: mark padded inside Google's 66dp-of-108dp safe
+# zone (outermost content r <= 0.305 of canvas) on the flat BRAND_FIELD, so no
+# launcher mask clips the viewfinder corners. Flat field == backgroundColor, so
+# the shrunk tile's edges are invisible and no seam shows.
+magick -size 1024x1024 xc:'#0B1E33' \
+  \( "$M" -resize 660x660 \) -gravity center -composite -alpha off -depth 8 "$A/adaptive-icon.png"
 
 # Web favicon, and the in-app mark at 4x the largest rendered size (72pt).
-magick "$EMBLEM" -resize 48x48 -depth 8 "$A/favicon.png"
+# color-type 6 keeps TrueColorAlpha: flat artwork drops under ImageMagick's
+# PNG8 colour threshold at 48px and would quantise the brand coral.
+magick "$EMBLEM" -resize 48x48 -define png:color-type=6 -depth 8 "$A/favicon.png"
 magick "$EMBLEM" -resize 256x256 -depth 8 "$B/wisaw-mark.png"
 
 # Splash: emblem centred on transparent; the navy field comes from
