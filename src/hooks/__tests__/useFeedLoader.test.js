@@ -133,8 +133,10 @@ describe('useFeedLoader photo refresh', () => {
 
   // Each test uses its own photo id: renderLoader never unmounts, so bus
   // listeners from earlier tests stay subscribed. A stale listener only acts
-  // when it finds the emitted id in its own photosList — unique ids keep the
-  // leaked listeners inert and the shared getPhotoDetails mock call-accurate.
+  // when it finds the emitted id in its own photosList — the loadPagesUpTo
+  // tests' makePage photos carry no uuid, so the handler's `if (uuid)` guard
+  // skips them; the unique ids additionally keep this block's own listeners
+  // from matching each other.
   const loadOnePhoto = async (id) => {
     const fetchFn = jest.fn(async () => pageWithPhoto(id))
     const loader = renderLoader(fetchFn)
@@ -176,15 +178,20 @@ describe('useFeedLoader photo refresh', () => {
   })
 
   it('falls back to the newest remaining comment after a delete', async () => {
+    // Two remaining comments (the newest was already deleted): a comments[0]
+    // regression would return the older one instead.
     getPhotoDetails.mockResolvedValue({
-      comments: [{ id: 'c1', comment: 'only left' }],
+      comments: [
+        { id: 'c1', comment: 'older' },
+        { id: 'c2', comment: 'newer remaining' }
+      ],
       watchersCount: 0
     })
     const loader = await loadOnePhoto(12)
 
     await emitAndFlush(12)
 
-    expect(loader.result.photosList[0].lastComment).toBe('only left')
+    expect(loader.result.photosList[0].lastComment).toBe('newer remaining')
   })
 
   it('clears lastComment when the final comment is deleted', async () => {

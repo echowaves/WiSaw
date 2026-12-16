@@ -34,3 +34,9 @@
 ## Deferred from: rejection-UX formal review (2026-12-13)
 
 - The recovery link skips addPhotoToWave (QUEUE_OWNED_MUTATIONS), so the 5 non-queue wave-add call sites (PhotoSelectionMode/index.js:134, UngroupedPhotosCard/index.js:109, hooks/usePhotoActions.js:170 and :226, WavesHub) get no episode toast and no auto-relaunch on an attestation rejection — they keep their own generic error toast only. Accepted tradeoff (restoring coverage needs call-context the link lacks); revisit if the hitl forced-rejection run shows users stranded on those flows. Triage ref F2.
+
+## Deferred from: code review of plan-fix-comment-refresh-ui (2026-12-15)
+
+- source_plan: `_bmad-output/initiative-feed-targeting-from-lists/plan-fix-comment-refresh-ui.md`
+  summary: useFeedLoader photo-refresh handler has no per-photoId sequencing guard — two rapid same-photo refresh events (e.g. add then quick delete) can resolve out of order and leave the thumb with stale lastComment/commentsCount/watchersCount until the next refresh.
+  evidence: Found by the Block-4 formal review lenses blind-hunter+edge-case-hunter (triage F1, verdict medium); the race predates commit 233e3d96 (identical concurrent chain shape) and was not caused or exposed by it, so it was deferred rather than patched in that change. Reachable per the reviewers' trace: two emitPhotoRefresh events within one round-trip.

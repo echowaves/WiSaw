@@ -60,3 +60,26 @@ Quick lens (1 pass, 4 findings; counts: high 0 / medium 2 / low 1 / false 1):
 - `npx jest --watchman=false src/hooks/__tests__/useFeedLoader.test.js src/components/Photo/__tests__` -- expected: all pass, including new refresh-ordering and comment-input-toggle cases
 - `HOME="$TMPDIR" npx ts-standard src/components/Photo/index.js src/hooks/useFeedLoader.js src/hooks/__tests__/useFeedLoader.test.js` -- expected: no new findings beyond the ~600-finding repo baseline
 - `npm run audit:theme` -- expected: unchanged (no theme-token changes; run only if touched files shift)
+
+## Code Review
+
+### 2026-12-15
+
+**Code review complete.** 0 `decision-needed`, 2 `patch`, 1 `defer`, 12 rejected. Formal four-lens review (blind-hunter, edge-case-hunter, verification-gap, intent-alignment) of Block 4 of commit `233e3d96` — the `useFeedLoader` photo-refresh handler change and its tests — run as the walkthrough's *formal review* move. Verification-gap lens found no verification gaps.
+
+- [x] [Review][Patch] Test-isolation comment misattributes the mechanism [src/hooks/__tests__/useFeedLoader.test.js:134-137] — the comment credits "unique ids" for leaked-listener inertness, but ids 11–14 collide with the `loadPagesUpTo` tests' `makePage` ids; inertness actually comes from `makePage` photos carrying no uuid (the `if (uuid)` guard skips them). Fix: correct the comment to name the real mechanism.
+- [x] [Review][Patch] Delete-path fixture cannot discriminate newest-from-oldest [src/hooks/__tests__/useFeedLoader.test.js] — the "falls back to the newest remaining comment" test uses one comment (first == last), so a `comments[0]` regression would still pass. Fix: two distinct remaining comments, asserting the newer.
+- [x] [Review][Defer] Out-of-order concurrent refreshes overwrite newer state with stale data [src/hooks/useFeedLoader.js:116-148] — deferred: pre-existing; the old `import().then(getPhotoDetails().then(...))` chain had the identical concurrent, unsequenced shape, so commit `233e3d96` neither caused nor exposed the race (verdict medium; recorded in deferred-work.md).
+
+#### Rejected
+
+- R1 (no `getPhotoDetails` call-args assertion) — false: a wrong uuid yields no unwanted behavior (uuid only affects fields the handler ignores); a skipped lookup is caught by the outcome assertions.
+- R2/R3/R4 (untested `if (uuid)`, `if (updated)`, `watchersCount ??` guards) — low, rejected: trivially correct branches, double-protected by the reducer's try/catch → null; the fix would add three test cases for negligible benefit.
+- R5 (same-timestamp ordering ties) — low, rejected: requires identical `createdAt` via separate mutations; cosmetic harm; the backend `lastComment` column carries the identical DESC-LIMIT-1 ambiguity, so a client-side sort would diverge from the column's semantics.
+- R6 (no `.catch` on the chain) — false: `getPhotoDetails` cannot reject — its try/catch wraps everything including the response destructuring; no reachable rejection path.
+- R8 (`setImmediate` flush brittleness) — false: deterministic for the current chain; the fragility is hypothetical against future code.
+- R11 (single-export reducer mock) — false: unreachable today (only `getPhotoDetails` is lazily required); a future extension fails loudly and the mock fix is trivial then.
+- R14 (UI-surface signal vs state-surface tests) — false: descriptive audit output, not a defect; state-layer testing is correct for a state-contract block; the renderer bridge was traced clean by the verification-gap lens and the second opinion.
+- R15 (`require` swap not in Approach text) — false: sanctioned by the review's scope note and recorded in the plan's Implementation Notes.
+- R16 (frozen-shape test covers sealed path only) — false: the production path is tested; the dev Proxy path is pre-existing instrumentation applied uniformly to every item.
+- R17 (emit side simulated) — false: emit call sites are pre-existing and unchanged by this commit; the bus contract is a trivial Set dispatch.
