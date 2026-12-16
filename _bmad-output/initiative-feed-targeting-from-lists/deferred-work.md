@@ -40,3 +40,9 @@
 - source_plan: `_bmad-output/initiative-feed-targeting-from-lists/plan-fix-comment-refresh-ui.md`
   summary: useFeedLoader photo-refresh handler has no per-photoId sequencing guard — two rapid same-photo refresh events (e.g. add then quick delete) can resolve out of order and leave the thumb with stale lastComment/commentsCount/watchersCount until the next refresh.
   evidence: Found by the Block-4 formal review lenses blind-hunter+edge-case-hunter (triage F1, verdict medium); the race predates commit 233e3d96 (identical concurrent chain shape) and was not caused or exposed by it, so it was deferred rather than patched in that change. Reachable per the reviewers' trace: two emitPhotoRefresh events within one round-trip.
+
+## Deferred from: bmad-build review of plan-hide-fabs-during-comment-edit (2026-12-15)
+
+- source_plan: `_bmad-output/initiative-feed-targeting-from-lists/plan-hide-fabs-during-comment-edit.md`
+  summary: The screen-level single `isCommentEditing` flag can bring both feed FABs back while another photo's comment input is still open — open A's input, blur it empty, open B's input, close B → both FABs return with A's row still open.
+  evidence: Quick-lens finding 1, verdict low; reachability verified (Photo/index.js:1346 renders the add-comment row on every card; :958 empty-blur early return keeps A's input open; PhotosList/index.js:183 one boolean flag). Pre-existing since the single-flag design — SearchFab behaved identically before this change — so deferred rather than patched; a refcount or "any input open" state would fix it.

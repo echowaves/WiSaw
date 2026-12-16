@@ -6,7 +6,8 @@ import { Pressable, StyleSheet } from 'react-native'
 import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller'
 import Animated, {
   useAnimatedStyle,
-  interpolate
+  interpolate,
+  withSpring
 } from 'react-native-reanimated'
 
 import * as STATE from '../../state'
@@ -17,7 +18,8 @@ const HORIZONTAL_MARGIN = 16
 const FeedModeToggleFAB = ({
   footerHeight,
   theme,
-  onPress
+  onPress,
+  isCommentEditing = false
 }) => {
   const [isBookmarksMode, setIsBookmarksMode] = useAtom(STATE.isBookmarksMode)
   const { height: kbHeight } = useReanimatedKeyboardAnimation()
@@ -30,6 +32,14 @@ const FeedModeToggleFAB = ({
     }
   })
 
+  // Fade out when comment editing is active — mirrors SearchFab so both FABs
+  // hide together while the comment input is open (docs/specs/fab-visibility-control)
+  const fabVisibilityStyle = useAnimatedStyle(() => ({
+    opacity: isCommentEditing
+      ? withSpring(0, { damping: 15, stiffness: 120 })
+      : withSpring(1, { damping: 15, stiffness: 120 })
+  }))
+
   const handlePress = async () => {
     await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)
     setIsBookmarksMode((prev) => !prev)
@@ -40,8 +50,10 @@ const FeedModeToggleFAB = ({
     <Animated.View
       style={[
         styles.wrapper,
-        keyboardStyle
+        keyboardStyle,
+        fabVisibilityStyle
       ]}
+      pointerEvents={isCommentEditing ? 'none' : 'box-none'}
     >
       <Pressable
         onPress={handlePress}

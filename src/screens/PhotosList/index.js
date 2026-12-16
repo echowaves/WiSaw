@@ -514,6 +514,7 @@ const PhotosList = ({ searchFromUrl }) => {
           <FeedModeToggleFAB
             footerHeight={FOOTER_HEIGHT}
             theme={theme}
+            isCommentEditing={isCommentEditing}
           />
           <SearchFab
             searchTerm={searchTerm}
