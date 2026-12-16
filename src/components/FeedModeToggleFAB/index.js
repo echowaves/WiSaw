@@ -54,6 +54,10 @@ const FeedModeToggleFAB = ({
         fabVisibilityStyle
       ]}
       pointerEvents={isCommentEditing ? 'none' : 'box-none'}
+      // "Hidden and unresponsive" must cover screen readers, not just touch:
+      // opacity/pointerEvents alone leave the FAB focusable for VoiceOver/TalkBack
+      accessibilityElementsHidden={isCommentEditing}
+      importantForAccessibility={isCommentEditing ? 'no-hide-descendants' : 'auto'}
     >
       <Pressable
         onPress={handlePress}

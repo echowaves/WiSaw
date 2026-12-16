@@ -71,12 +71,16 @@ describe('FeedModeToggleFAB comment-editing visibility', () => {
     const { wrapper, visibility } = wrapperOf(renderFab())
     expect(visibility.opacity).toBe(1)
     expect(wrapper.props.pointerEvents).toBe('box-none')
+    expect(wrapper.props.accessibilityElementsHidden).toBe(false)
+    expect(wrapper.props.importantForAccessibility).toBe('auto')
   })
 
-  it('hides and stops receiving touches while comment editing is active', () => {
+  it('hides, stops receiving touches, and leaves the a11y tree while comment editing is active', () => {
     const { wrapper, visibility } = wrapperOf(renderFab({ isCommentEditing: true }))
     expect(visibility.opacity).toBe(0)
     expect(wrapper.props.pointerEvents).toBe('none')
+    expect(wrapper.props.accessibilityElementsHidden).toBe(true)
+    expect(wrapper.props.importantForAccessibility).toBe('no-hide-descendants')
   })
 
   it('returns to visible when comment editing ends', () => {
@@ -91,5 +95,7 @@ describe('FeedModeToggleFAB comment-editing visibility', () => {
     const { wrapper, visibility } = wrapperOf(renderer)
     expect(visibility.opacity).toBe(1)
     expect(wrapper.props.pointerEvents).toBe('box-none')
+    expect(wrapper.props.accessibilityElementsHidden).toBe(false)
+    expect(wrapper.props.importantForAccessibility).toBe('auto')
   })
 })

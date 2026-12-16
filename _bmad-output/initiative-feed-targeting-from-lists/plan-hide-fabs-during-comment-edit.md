@@ -49,6 +49,7 @@ Implementation (2026-12-15):
 - Red→green verified: with the component change stashed, all 3 new tests fail; restored, 6/6 pass (3 new + 3 existing Photo toggle tests).
 - Lint: `ts-standard` clean on both changed source files and the test; the 5 `PhotosList/index.js` findings are pre-existing on untouched lines (4, 200–203, 426).
 - `npm run audit:theme` not run: no theme tokens touched.
+- Review follow-ups (formal review, 2026-12-15): (F4) the digest's "Open Question 1" / "option A" refer to the resolved open question — the user chose the minimal option (FABs stay hidden while the input is open, including empty blur); the Open Questions section was deleted after the decision was folded into Intent. (F6) the digest's "open `:1007` (autoFocus)" is loose: `:1007` is the open trigger (`setShowCommentInput(true)`); the `autoFocus` prop is at `:926`.
 
 ## Plan Change Log
 
@@ -66,3 +67,26 @@ Quick lens (1 pass, 2 findings; counts: high 0 / medium 0 / low 2 / false 0):
 - `npx jest --watchman=false src/components/FeedModeToggleFAB src/components/Photo/__tests__` -- expected: all pass, including new FeedModeToggleFAB cases (wrapper opacity 0 + `pointerEvents='none'` when `isCommentEditing`, 1 + `'box-none'` otherwise)
 - `HOME="$TMPDIR" npx ts-standard src/components/FeedModeToggleFAB/index.js src/screens/PhotosList/index.js src/components/FeedModeToggleFAB/__tests__/` -- expected: no new findings beyond the ~600-finding repo baseline
 - `npm run audit:theme` -- not required: no theme-token changes
+
+## Code Review
+
+### 2026-12-15
+
+**Code review complete.** 2 `decision-needed`, 4 `patch`, 0 `defer`, 7 rejected. Formal four-lens review (blind-hunter, edge-case-hunter, verification-gap, intent-alignment) of commit `d3b3b1ec`, run as the walkthrough's *formal review* move; diff source: plan baseline `3886387c`. 16 raw findings normalized, verified, and grouped into 6; triage file: `/private/var/folders/gq/zxnwqjwd75d_2rhgbzzc_0n00000gn/T/opencode/code-review-d3b3b1ec-triage.md`.
+
+- [x] [Review][Patch] Hidden FABs stay focusable/activatable for screen readers [src/components/FeedModeToggleFAB/index.js:56, src/components/SearchFab/index.js:107] — resolved from decision 2026-12-15 (user: patch both FABs now): gate `accessibilityElementsHidden` + `importantForAccessibility` on the hidden state in both FABs, so "hidden and unresponsive" also holds for VoiceOver/TalkBack.
+- [ ] [Review][Decision] No device verification recorded for a visual-only change [Verification section] — resolved 2026-12-15 (user: smoke-test now) via the walkthrough's Test/Drive move; pending execution, then record the outcome.
+- [x] [Review][Patch] No screen-level test observes the flag wiring [src/screens/PhotosList/index.js:517]
+- [x] [Review][Patch] Spec SHALL lacks a branch carve-out [docs/specs/fab-visibility-control/spec.md:28]
+- [x] [Review][Patch] Dangling decision references in the plan ["Open Question 1"/"option A" at :40]
+- [x] [Review][Patch] Doc hygiene: trailing newlines + loose citation [plan EOF + :40, spec EOF]
+
+#### Rejected
+
+- Fade-in touch window (R1/R3, edge-case-hunter+intent-alignment) — low, rejected: ~300ms window on a moving target, one recoverable toggle; the proper fix (touch re-enable on animation completion) spans both FABs — more than a direct correction.
+- Plan Change Log empty despite deviation (R9, blind-hunter) — false: the deviation is recorded in Implementation Notes per precedent (`plan-fix-comment-refresh-ui` did the same), user-directed rather than silent; the template scopes Plan Change Log to review-loop amendments.
+- Reanimated mock unfaithful (R10, blind-hunter) — low, rejected: no current assertion depends on the fabricated values; a missing hook fails loudly for future users; a faithful-range mock adds complexity.
+- Style lookup fragile (R11, blind-hunter) — false: reordering fails loudly on `undefined.opacity`; `keyboardStyle` has no `opacity` key, so the false-pass scenario is disproven.
+- No keyboard+editing combination test (R12, blind-hunter) — false: the two animated styles are independent with no coupled behavior; real keyboard interaction needs a device, not a mock.
+- Limitation as prose not scenario (R13, blind-hunter) — low, rejected: the note is clear in place and cross-recorded in deferred-work.md; reformatting adds a scenario without adding executable verification.
+- Spec does not pin spring params (R14, blind-hunter) — low, rejected: the spec is behavior-level by convention (the original SearchFab spec never pinned params); naming constants invites spec/code drift.

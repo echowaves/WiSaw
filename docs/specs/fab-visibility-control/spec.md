@@ -6,7 +6,7 @@ Define how the feed's floating action buttons — `SearchFab` and `FeedModeToggl
 
 ### Requirement: FABs hide when comment input opens
 
-The SearchFab and FeedModeToggleFAB components SHALL each hide (fade out with opacity transition) when the `isCommentEditing` prop is `true`. While hidden, each component SHALL become unresponsive to touch events. The FABs SHALL remain hidden while the screen-level comment-editing flag is true — including a blur with empty text, where the input row remains open — and SHALL return when the flag clears (comment submitted, cancelled, or blur-submitted). Note: the flag is a single screen-level boolean; if two comment inputs are open at once (a second photo's input opened after the first blurred empty), closing either one clears the flag and both FABs return while the other input stays open — a known limitation of the single-flag design.
+The SearchFab and FeedModeToggleFAB components SHALL each hide (fade out with opacity transition) when the `isCommentEditing` prop is `true`. While hidden, each component SHALL become unresponsive to touch events and SHALL be removed from the accessibility tree (iOS `accessibilityElementsHidden`; Android `importantForAccessibility='no-hide-descendants'`). The FABs SHALL remain hidden while the screen-level comment-editing flag is true — including a blur with empty text, where the input row remains open — and SHALL return when the flag clears (comment submitted, cancelled, or blur-submitted). Note: the flag is a single screen-level boolean; if two comment inputs are open at once (a second photo's input opened after the first blurred empty), closing either one clears the flag and both FABs return while the other input stays open — a known limitation of the single-flag design.
 
 #### Scenario: FABs hide when comment input opens
 
@@ -25,7 +25,7 @@ The SearchFab and FeedModeToggleFAB components SHALL each hide (fade out with op
 
 ### Requirement: Parent screen manages comment editing state
 
-The parent screen (PhotosList) SHALL manage an `isCommentEditing` boolean state and pass it to both SearchFab and FeedModeToggleFAB as a prop. The screen SHALL provide an `onCommentInputToggle` callback to child Photo components.
+The parent screen (PhotosList) SHALL manage an `isCommentEditing` boolean state and pass it to both SearchFab and FeedModeToggleFAB as a prop. The screen SHALL provide an `onCommentInputToggle` callback to child Photo components. This wiring applies to the branch that renders the comment input (the main feed); the empty-state and loading branches render both FABs without the prop, since no comment input exists there and the flag is always `false`.
 
 #### Scenario: Screen initializes with editing state false
 
