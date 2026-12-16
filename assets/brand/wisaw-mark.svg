@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <!-- WiSaw mark: viewfinder brackets + wave. Brackets say "capturing",
+       the wave is what is captured — "the wave we saw".
+       Brand: coral #EA5E3D (CONST.MAIN_COLOR) on navy #0B1E33 (BRAND_FIELD).
+       Flat, single weight, no gradients. Master source; PNGs are derived. -->
+  <g fill="none" stroke="#EA5E3D" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M20 36 V26 Q20 20 26 20 H36"/>
+    <path d="M64 20 H74 Q80 20 80 26 V36"/>
+    <path d="M80 64 V74 Q80 80 74 80 H64"/>
+    <path d="M36 80 H26 Q20 80 20 74 V64"/>
+    <path d="M28 51 C 37 43, 43 43, 50 51 C 57 59, 63 59, 72 51"/>
+  </g>
+</svg>
