@@ -75,7 +75,7 @@ Quick lens (1 pass, 2 findings; counts: high 0 / medium 0 / low 2 / false 0):
 **Code review complete.** 2 `decision-needed`, 4 `patch`, 0 `defer`, 7 rejected. Formal four-lens review (blind-hunter, edge-case-hunter, verification-gap, intent-alignment) of commit `d3b3b1ec`, run as the walkthrough's *formal review* move; diff source: plan baseline `3886387c`. 16 raw findings normalized, verified, and grouped into 6; triage file: `/private/var/folders/gq/zxnwqjwd75d_2rhgbzzc_0n00000gn/T/opencode/code-review-d3b3b1ec-triage.md`.
 
 - [x] [Review][Patch] Hidden FABs stay focusable/activatable for screen readers [src/components/FeedModeToggleFAB/index.js:56, src/components/SearchFab/index.js:107] — resolved from decision 2026-12-15 (user: patch both FABs now): gate `accessibilityElementsHidden` + `importantForAccessibility` on the hidden state in both FABs, so "hidden and unresponsive" also holds for VoiceOver/TalkBack.
-- [ ] [Review][Decision] No device verification recorded for a visual-only change [Verification section] — resolved 2026-12-15 (user: smoke-test now) via the walkthrough's Test/Drive move; pending execution, then record the outcome.
+- [x] [Review][Decision] No device verification recorded for a visual-only change [Verification section] — resolved 2026-12-15 (user: smoke-test now): user ran the device checklist, all checks match; outcome recorded in the walkthrough log.
 - [x] [Review][Patch] No screen-level test observes the flag wiring [src/screens/PhotosList/index.js:517]
 - [x] [Review][Patch] Spec SHALL lacks a branch carve-out [docs/specs/fab-visibility-control/spec.md:28]
 - [x] [Review][Patch] Dangling decision references in the plan ["Open Question 1"/"option A" at :40]
