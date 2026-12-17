@@ -10,8 +10,8 @@ surface = "workflow"
 [rules.workflow]
 persistent_facts = [
   "A big change starts on a feature branch: create feat/<slug> in this repo before writing code and never commit feature work directly to main.",
-  "If the change requires backend work, create a matching feature branch feat/<slug> in ../WiSaw.cdk too, and every backend work item (prompt, ticket, plan entry) names that branch.",
-  "In each repo a change touches, keep the BMad record in that repo current: update its _bmad-output/ plans and specs for the work done there, and update the bmad:context block of its AGENTS.md so it reflects the branch and any cross-repo contract work.",
+  "Backend changes are made directly in ../WiSaw.cdk — the sibling backend repo has its own origin remote (github.com/echowaves/WiSaw.cdk.git, matching this repo's origin github.com/echowaves/WiSaw.git) and its own BMad install. Cut a matching feat/<slug> branch there before editing; every backend work item (ticket, plan entry) names that branch.",
+  "Record BMad artifacts in each repo the change touches: backend plans and specs live in ../WiSaw.cdk/_bmad-output/, frontend ones in this repo's _bmad-output/; update each repo's AGENTS.md bmad:context block so it reflects the branch and any cross-repo contract work.",
 ]
 
 # Same rule on Amelia's agent surface.
@@ -23,8 +23,8 @@ surface = "agent"
 [rules.agent]
 persistent_facts = [
   "A big change starts on a feature branch: create feat/<slug> in this repo before writing code and never commit feature work directly to main.",
-  "If the change requires backend work, create a matching feature branch feat/<slug> in ../WiSaw.cdk too, and every backend work item (prompt, ticket, plan entry) names that branch.",
-  "In each repo a change touches, keep the BMad record in that repo current: update its _bmad-output/ plans and specs for the work done there, and update the bmad:context block of its AGENTS.md so it reflects the branch and any cross-repo contract work.",
+  "Backend changes are made directly in ../WiSaw.cdk — the sibling backend repo has its own origin remote (github.com/echowaves/WiSaw.cdk.git, matching this repo's origin github.com/echowaves/WiSaw.git) and its own BMad install. Cut a matching feat/<slug> branch there before editing; every backend work item (ticket, plan entry) names that branch.",
+  "Record BMad artifacts in each repo the change touches: backend plans and specs live in ../WiSaw.cdk/_bmad-output/, frontend ones in this repo's _bmad-output/; update each repo's AGENTS.md bmad:context block so it reflects the branch and any cross-repo contract work.",
 ]
 
 # Supply-chain hardening: exact version pinning for all dependencies.

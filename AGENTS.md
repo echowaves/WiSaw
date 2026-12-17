@@ -36,7 +36,7 @@ Photo-and-wave social app in React Native — Expo SDK 58, React Native 0.88, Ex
 
 - Never run `eas build`, `eas update`, `npm run publish:prod`, or any deploy — builds and releases are done by hand.
 - Work lands on `feat/<slug>` branches with a PR to `main` — never commit feature work directly to `main`.
-- Never edit `../WiSaw.cdk` (the backend, checked out beside this repo). When a change needs backend work, emit a copy-paste-ready prompt for that workspace instead.
+- Make backend changes directly in `../WiSaw.cdk` (the backend, a sibling repo with its own `origin` remote and BMad install): cut a matching `feat/<slug>` branch there, land it via PR to `main`, and record the plan in `../WiSaw.cdk/_bmad-output/`.
 - Never commit `.env`; never hardcode a secret. `.env.sample` is the key list and `app.config.js`'s `extra` block is the only route into the app.
 - Maximum cyclomatic complexity of 8 — extract helpers, return early, split conditionals. Nothing enforces this: there is no CI.
 - Never hand-edit `ios/` or `android/` — both are git-ignored `expo prebuild` output. Change `app.config.js` and the `assets/brand/` generator instead.
