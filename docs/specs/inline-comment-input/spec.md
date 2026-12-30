@@ -19,10 +19,6 @@ When the Photo component is rendered in embedded mode (`embedded === true`) with
 - **THEN** a `photoRefreshBus` event SHALL be emitted with the photo's ID
 - **THEN** the inline input SHALL collapse back to the "Add Comment" button
 
-#### Scenario: User submits inline comment via keyboard return key
-- **WHEN** the user types a comment and presses the return/send key on the keyboard
-- **THEN** the behavior SHALL be identical to tapping the send button
-
 #### Scenario: User submits empty inline comment
 - **WHEN** the user taps the send button without entering text
 - **THEN** the comment SHALL NOT be submitted
@@ -40,8 +36,9 @@ When the Photo component is rendered in embedded mode (`embedded === true`) with
 
 #### Scenario: User taps outside the inline input
 - **WHEN** the user taps outside the inline input causing the TextInput to lose focus
-- **THEN** the inline input SHALL remain visible (NOT auto-dismiss)
-- **THEN** the keyboard SHALL dismiss but the input text SHALL be preserved
+- **THEN** the keyboard SHALL dismiss
+- **AND** IF the text is non-empty THEN the comment SHALL be submitted and the row SHALL collapse back to the "Add Comment" button (same path as "Blur dismisses keyboard and submits comment")
+- **AND** IF the text is empty THEN the row SHALL remain open with the input still active
 
 #### Scenario: Send button tap does not race with blur
 - **WHEN** the user taps the send button and the TextInput loses focus
@@ -59,6 +56,22 @@ When the Photo component is rendered in embedded mode (`embedded === true`) with
 - **THEN** if the input bottom exceeds the keyboard top, `onRequestEnsureVisible` SHALL be called with the `keyboardTop` value
 - **THEN** the masonry list SHALL use `keyboardTop` as the viewport bottom boundary for scroll offset calculation
 - **THEN** the listener SHALL be removed after firing once
+
+### Requirement: Multi-line composition
+
+The inline comment input SHALL be a multiline `TextInput`: the return key SHALL insert a newline instead of submitting, and submission SHALL happen only via the send button (the blur path). The input row SHALL grow with the typed lines — on Android the `TextInput` height SHALL be driven by `onContentSizeChange`, because Android does not auto-grow multiline inputs — and the row SHALL stay visible above the keyboard by re-running the ensure-visible measurement when the content grows.
+
+#### Scenario: User presses the return key while composing
+
+- **WHEN** the user types a comment and presses the return/Enter key on the keyboard
+- **THEN** the input SHALL insert a newline at the caret
+- **AND** the comment SHALL NOT be submitted
+
+#### Scenario: Growing input stays above the keyboard
+
+- **WHEN** typed lines make the input row taller than the space above the keyboard
+- **THEN** the component SHALL re-run the `measureInWindow` + `onRequestEnsureVisible` measurement on content-size change
+- **AND** the masonry list SHALL scroll the row into view when its bottom exceeds the viewport bottom
 
 ### Requirement: Inline input height recalculation
 When the inline comment input appears or disappears, the expanded masonry cell SHALL recalculate its height to accommodate the content change.

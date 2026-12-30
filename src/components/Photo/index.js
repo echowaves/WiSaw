@@ -8,6 +8,7 @@ import Ionicons from '@react-native-vector-icons/ionicons'
 import {
   Alert,
   Keyboard,
+  Platform,
   StyleSheet,
   Text,
   TextInput,
@@ -47,6 +48,10 @@ import { subscribeToPhotoRefresh, emitPhotoRefresh } from '../../events/photoRef
 import ImageView from './ImageView'
 
 const maxStringLength = 140
+// Vertical padding of the inline comment TextInput. The Android growth height is
+// border-box (RN `height` includes padding), so the onContentSizeChange calculation
+// must add it back — keep both places on this one constant.
+const inlineCommentInputPaddingY = 4
 
 const VideoSection = ({ photo, screenWidth, screenHeight, isDevBuild, imageCardContainerStyle, embedded }) => {
   const videoPlayer = useVideoPlayer(photo.videoUrl, (player) => {
@@ -349,7 +354,9 @@ const createStyles = (theme) =>
     },
     inlineCommentInputRow: {
       flexDirection: 'row',
-      alignItems: 'center',
+      // Bottom-aligned so close/counter/send stay reachable when the row grows
+      // with multiple typed lines.
+      alignItems: 'flex-end',
       backgroundColor: `${theme.STATUS_SUCCESS}15`,
       borderRadius: 25,
       borderWidth: 1.5,
@@ -363,7 +370,7 @@ const createStyles = (theme) =>
       flex: 1,
       color: theme.TEXT_PRIMARY,
       fontSize: 14,
-      paddingVertical: 4
+      paddingVertical: inlineCommentInputPaddingY
     },
     commentCount: {
       color: theme.TEXT_SECONDARY,
@@ -618,6 +625,10 @@ const Photo = ({
   const isSubmittingCommentRef = useRef(false)
   const commentInputRef = useRef(null)
   const cancelTappedRef = useRef(false)
+  // Android-only multiline growth: iOS grows a multiline TextInput on its own,
+  // Android clips extra lines unless given an explicit height.
+  const [commentInputHeight, setCommentInputHeight] = useState(0)
+  const lastKeyboardTopRef = useRef(0)
 
   // Notify parent when comment input opens/closes
   useEffect(() => {
@@ -896,6 +907,22 @@ const Photo = ({
     photoDetails
   ])
 
+  // Keep the inline comment input above the keyboard: measure the input row and ask
+  // the masonry list to scroll it into view. Best-effort and safe to call repeatedly —
+  // the list only scrolls when the row bottom exceeds the viewport bottom.
+  const ensureCommentInputVisible = () => {
+    try {
+      if (typeof onRequestEnsureVisible !== 'function' || !commentInputRef.current) return
+      commentInputRef.current.measureInWindow((x, y, w, h) => {
+        if (h > 0) {
+          onRequestEnsureVisible({ y, height: h, keyboardTop: lastKeyboardTopRef.current || undefined })
+        }
+      })
+    } catch (err) {
+      // best-effort
+    }
+  }
+
   const renderAddCommentsRow = () => {
     if (!photoDetails?.comments) {
       return <Text />
@@ -911,48 +938,31 @@ const Photo = ({
                 cancelTappedRef.current = true
                 setShowCommentInput(false)
                 setCommentInputText('')
+                setCommentInputHeight(0)
               }}
               hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             >
               <Ionicons name='close-circle' size={20} color={theme.TEXT_SECONDARY} />
             </TouchableOpacity>
             <TextInput
-              style={styles.inlineCommentInput}
+              style={[styles.inlineCommentInput, commentInputHeight ? { height: commentInputHeight } : null]}
               placeholder='Add a comment...'
               placeholderTextColor={theme.TEXT_SECONDARY}
               maxLength={maxStringLength}
               value={commentInputText}
               onChangeText={(value) => setCommentInputText(value.slice(0, maxStringLength))}
               autoFocus
-              returnKeyType='send'
-              onSubmitEditing={async () => {
-                if (!commentInputText.trim() || isSubmittingCommentRef.current) return
-                isSubmittingCommentRef.current = true
-                const text = commentInputText.trim()
-                setShowCommentInput(false)
-                setCommentInputText('')
-                const newComment = await reducer.submitComment({
-                  inputText: text,
-                  uuid,
-                  photo,
-                  topOffset: toastTopOffset,
-                  isPhotoWatched: photoDetails?.isPhotoWatched
-                })
-                if (newComment) {
-                  const updatedPhotoDetails = await reducer.getPhotoDetails({
-                    photoId: photo.id,
-                    uuid
-                  })
-                  if (updatedPhotoDetails) {
-                    setPhotoDetails({
-                      ...updatedPhotoDetails,
-                      lastUpdated: Date.now()
-                    })
-                  }
-                  emitPhotoRefresh({ photoId: photo.id })
+              multiline
+              onContentSizeChange={(event) => {
+                // iOS grows a multiline TextInput on its own; Android needs an
+                // explicit height or it clips the extra lines. RN `height` is
+                // border-box, so add the input's vertical padding back.
+                if (Platform.OS === 'android') {
+                  const nextHeight = Math.ceil(event.nativeEvent.contentSize.height) + inlineCommentInputPaddingY * 2
+                  if (nextHeight > 0) setCommentInputHeight(nextHeight)
                 }
-                Keyboard.dismiss()
-                isSubmittingCommentRef.current = false
+                // The row gets taller as lines are added — keep it above the keyboard.
+                ensureCommentInputVisible()
               }}
               onBlur={() => {
                 if (cancelTappedRef.current || !commentInputText.trim() || isSubmittingCommentRef.current) return
@@ -961,6 +971,7 @@ const Photo = ({
                 const text = commentInputText.trim()
                 setShowCommentInput(false)
                 setCommentInputText('')
+                setCommentInputHeight(0)
                 Keyboard.dismiss()
                 reducer.submitComment({
                   inputText: text,
@@ -1007,17 +1018,8 @@ const Photo = ({
               setShowCommentInput(true)
               // Scroll the input into view once the keyboard has fully appeared
               const keyboardSub = Keyboard.addListener('keyboardDidShow', (e) => {
-                try {
-                  if (typeof onRequestEnsureVisible === 'function' && commentInputRef.current) {
-                    commentInputRef.current.measureInWindow((x, y, w, h) => {
-                      if (h > 0) {
-                        onRequestEnsureVisible({ y, height: h, keyboardTop: e.endCoordinates.screenY })
-                      }
-                    })
-                  }
-                } catch (err) {
-                  // best-effort
-                }
+                lastKeyboardTopRef.current = e.endCoordinates.screenY
+                ensureCommentInputVisible()
                 keyboardSub.remove()
               })
             } else {

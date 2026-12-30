@@ -24,6 +24,7 @@ jest.mock('react-native', () => {
       addListener: jest.fn(() => ({ remove: jest.fn() })),
       dismiss: jest.fn()
     },
+    Platform: { OS: 'ios' },
     StyleSheet: { create: (s) => s },
     Text: rnComponent('Text'),
     TextInput: rnComponent('TextInput'),

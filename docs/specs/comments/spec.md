@@ -86,10 +86,9 @@ After a user submits a comment via either the inline comment input or modal inpu
 - **THEN** the keyboard SHALL dismiss immediately after the comment submission completes
 - **THEN** the inline input SHALL collapse back to the "Add Comment" button
 
-#### Scenario: User submits inline comment via keyboard return key
-- **WHEN** the user presses the return/send key on the keyboard while typing a comment
-- **THEN** the keyboard SHALL dismiss immediately after the comment submission completes
-- **THEN** the inline input SHALL collapse back to the "Add Comment" button
+#### Scenario: User presses return in the inline input while composing
+- **WHEN** the user presses the return/Enter key while typing an inline comment
+- **THEN** the input SHALL insert a newline and SHALL NOT submit the comment or dismiss the keyboard
 
 #### Scenario: User submits modal comment via header send button
 - **WHEN** the user taps the send button in the modal input header
