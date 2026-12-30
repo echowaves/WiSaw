@@ -57,6 +57,10 @@ class Quoted(str):
     """Text that `dump` and `set_fields` write in double quotes."""
 
 
+class SingleQuoted(str):
+    """Text that `dump` and `set_fields` write in single quotes."""
+
+
 def dump(fields: dict, flow_lists: bool = False) -> str:
     """Return a fenced YAML block ending in a newline, each list on one line when `flow_lists`."""
     return f"---\n{_yaml(fields, _FlowLists if flow_lists else _Dumper)}---\n"
@@ -110,9 +114,12 @@ def _key(entry: str) -> str | None:
     if entry.startswith("#"):
         return None
     try:
-        return next(iter(load(entry)), None)
+        fields = load(entry)
     except ValueError:
         return None
+    if len(fields) > 1:
+        raise ValueError("frontmatter cannot be rewritten field by field: one entry contains multiple keys")
+    return next(iter(fields), None)
 
 
 class _Dumper(yaml.SafeDumper):
@@ -121,6 +128,9 @@ class _Dumper(yaml.SafeDumper):
 
 _Dumper.add_representer(
     Quoted, lambda dumper, value: dumper.represent_scalar("tag:yaml.org,2002:str", str(value), style='"')
+)
+_Dumper.add_representer(
+    SingleQuoted, lambda dumper, value: dumper.represent_scalar("tag:yaml.org,2002:str", str(value), style="'")
 )
 
 

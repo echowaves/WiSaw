@@ -19,10 +19,12 @@ v7 replaces fragmented v6 files and standalone workflows with the fractal Intent
 | `bmad-product-brief`, `bmad-prfaq` | Mary (`bmad-agent-analyst`) on `bmad-facilitate` |
 | `bmad-prd` | John (`bmad-agent-pm`: `prd-program`, `prd`, `prd-epic`) |
 | `bmad-ux`, `bmad-architecture` | Absorbed into Sally (`bmad-agent-ux-designer`) and Winston (`bmad-agent-architect`) |
-| `bmad-quick-dev` | `(Story ->) bmad-build` (60s inline preamble for standalone stories) |
+| `bmad-quick-dev` | `(Story ->) bmad-agent-dev` (Amelia — spec-first or direct build, interactive or `auto`) |
 | `bmad-generate-project-context` / `bmad-document-project` | `bmad-project-context` (lean `AGENTS.md`) + `bmad-deep-recon` (factual codebase research) |
 | `bmad-builder` | `bmad-toolsmith` (Smithy) + `bmad-eval` |
 
 ## Migrating an existing v6 project
 
 Run `bmad migrate method` before starting new v7 work: `migration-1.toml` moves v6 planning artifacts into an initiative container, and `migration-2.toml` nests ticket breakdowns under `tickets/`. Keep projects that rely on unmigrated external v6 modules on v6 until those modules ship v7 updates.
+
+Review proposed epic statuses against story progress before approving. The migration checks each plan or entry against the original acceptance criteria. Broken paths in code, tests or CI keep the migration in draft until you fix them and rerun verification. Documentation and history are listed separately.
