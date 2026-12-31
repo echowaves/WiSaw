@@ -39,3 +39,16 @@ obligation survives the merge.
 - Coverage: reviewer's Checked list covers both call sites, generator, SVG master, both PNGs, spec, state/theme-sync path, sharedStyles, tsconfig, docs/specs and AGENTS.md policy surface; no gaps reported.
 - Rejected findings: none.
 - Lens review (bmad-review, 2026-12-31, lenses adversarial / edge-case-hunter / verification-gap; three fresh independent reviewers, run one at a time per machine memory policy): 15 findings — 12 adversarial, 1 edge-case claim (overlap of the package.json scope gap), 2 verification gaps (untested selection wiring, untested PNG contract). All confirmed against the code/diff; 14 patched or recorded (see plan Plan Change Log and Review Triage Log); guards added: generator SVG preflight, brand-asset byte-contract test, `getLogoMark` mapping test. One rejected as stated: manifest column alignment (asset name exceeds the manifest column; cosmetic).
+
+## Post-merge revision (2026-12-31)
+
+Human decision in chat superseded the theme-conditional treatment: the bare transparent mark
+(`wisaw-mark-dark.png`) reads correctly on both surfaces, so it is the in-app mark unconditionally.
+Removed the `getLogoMark` helper (`src/utils/logoMark.js`), its mapping test, and both call-site
+ternaries; the drawer footer and Terms hero now hold a plain import of the transparent mark. The
+byte-contract test (`assets/brand/__tests__/brandAssets.test.js`) and the generator's SVG preflight
+and TrueColorAlpha guard remain. Spec amended in place; plan Plan Change Log records the
+renegotiation. Verification after the revision: `npx jest --watchman=false` green except the
+pre-existing `queueWriteLock` failure; ts-standard on both call sites identical to baseline;
+`npx tsc --noEmit` unchanged (3 pre-existing errors in untouched files). The pending manual device
+check now confirms the mark renders identically in Light, Dark and Auto.

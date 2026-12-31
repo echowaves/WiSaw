@@ -34,11 +34,9 @@ were chosen by the user in conversation on 2026-12-31 ("tile on light, bare mark
 - `assets/brand/build-brand-assets.sh` — generator; new block renders `wisaw-mark-dark.png` from the
   SVG with `-background none -density 300 -resize 256x256 -define png:color-type=6 -depth 8`.
 - `assets/brand/wisaw-mark.png` — light badge; byte-identical to baseline (must-not-change).
-- `app/(drawer)/_layout.tsx` — drawer footer `<Image>` source via `getLogoMark(isDark)`.
-- `src/screens/TandC/index.tsx` — Terms hero `<Image>` source via `getLogoMark(isDarkMode)`.
-- `src/utils/logoMark.js` — `getLogoMark(isDark)`, the one tested mapping both call sites share.
+- `app/(drawer)/_layout.tsx` — drawer footer `<Image>` renders the bare mark unconditionally.
+- `src/screens/TandC/index.tsx` — Terms hero `<Image>` renders the bare mark unconditionally.
 - `assets/brand/__tests__/brandAssets.test.js` — byte-level IHDR contract test for both committed marks.
-- `src/utils/__tests__/logoMark.test.js` — light/dark selection mapping test (png factory stubs).
 - `package.json` — buildNumber/versionCode 762→763 (commit `122c7165`): the PR author's release
   build bump riding this branch; release tooling, not feature logic.
 
@@ -93,6 +91,13 @@ were chosen by the user in conversation on 2026-12-31 ("tile on light, bare mark
   acknowledged in the spec; ImageMagick version, restore-ritual extension and geometry probe
   recorded; manual-check owner named; regression tests added with the shared `getLogoMark` helper.
   One finding rejected as stated (manifest column alignment — see Review Triage Log).
+- Post-merge renegotiation (2026-12-31, human decision in chat): the theme-conditional treatment
+  was judged overdone — the bare transparent mark reads correctly on both surfaces, so it is the
+  in-app mark unconditionally. Removed: the `getLogoMark` helper, its mapping test, and both
+  call-site ternaries; both call sites now hold a plain import of `wisaw-mark-dark.png`. Spec
+  amended in place (INV-1/INV-2/INV-4/INV-6, REQ-02/03/04, edge table, failure paragraph,
+  verification bullets). The navy-tile badge stays in the kit as unrendered artwork; the generator
+  and its comments were reworded to match. Landed on `feat/transparent-mark-both-modes`.
 
 ## Review Triage Log
 
