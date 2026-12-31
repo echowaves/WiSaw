@@ -23,13 +23,14 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import appConfig from '../../app.config.js'
+// Bare coral mark on transparent — the in-app mark for both light and dark surfaces.
+import logoMark from '../../assets/brand/wisaw-mark-transparent.png'
 import * as CONST from '../../src/consts'
 import { UploadProvider } from '../../src/contexts/UploadContext'
 import GlobalUploadBanner from '../../src/components/GlobalUploadBanner'
 import * as STATE from '../../src/state'
 import { getTheme } from '../../src/theme/sharedStyles'
 import { SCREEN_HEADER_ICONS } from '../../src/theme/screenIcons'
-import { getLogoMark } from '../../src/utils/logoMark'
 import {
   getSystemTheme,
   saveFollowSystemPreference,
@@ -354,7 +355,7 @@ const CustomDrawerContent = (props: DrawerContentComponentProps): React.JSX.Elem
       {/* Version Info */}
       <View style={styles.versionContainer}>
         <Image
-          source={getLogoMark(isDark)}
+          source={logoMark}
           style={logoMarkStyle}
           accessible
           accessibilityLabel='WiSaw logo'
