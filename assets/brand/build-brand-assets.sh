@@ -22,6 +22,11 @@ trap 'rm -rf "$WORK"' EXIT
 MASK="$WORK/mask.png"
 EMBLEM="$WORK/emblem.png"
 
+# Preflight: the dark mark renders from the vector master. A missing SVG would
+# abort mid-script after some derived assets were already rewritten, leaving a
+# mixed-state regeneration with only a non-zero exit as the signal.
+[ -f "$B/wisaw-mark.svg" ] || { echo "missing SVG master: $B/wisaw-mark.svg" >&2; exit 1; }
+
 # Soft-edged badge: the whole tile, its alpha feathered to nothing just inside
 # the artwork's own rounded corners so small-size uses (splash emblem, favicon,
 # in-app mark) blend into any background instead of showing a hard box seam.

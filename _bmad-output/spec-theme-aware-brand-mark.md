@@ -50,8 +50,12 @@ geometry, transparent field) on dark.
 | `isDarkMode === false` (Light) | navy-tile badge | navy-tile badge |
 | `isDarkMode === true` (Dark, or Auto resolved dark) | bare coral mark, transparent | bare coral mark, transparent |
 
-No failure mode applies: both assets are bundled at build time, so a missing file fails the
-bundle, not the running app; the selection is a pure read of an always-defined atom.
+No failure mode applies to the selection itself: both assets are bundled at build time, so a
+missing file fails the bundle, not the running app, and the selection is a pure read of an
+always-defined atom. Known boundary (pre-existing and app-wide, not introduced by this change):
+`isDarkMode` hydrates asynchronously from storage after launch, so on cold start a dark-mode user
+may briefly paint the light badge until the atom settles; runtime and system-appearance swaps stay
+reactive (REQ-04).
 
 ## Verification
 
