@@ -24,6 +24,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import appConfig from '../../app.config.js'
 import logoMark from '../../assets/brand/wisaw-mark.png'
+import logoMarkDark from '../../assets/brand/wisaw-mark-dark.png'
 import * as CONST from '../../src/consts'
 import { UploadProvider } from '../../src/contexts/UploadContext'
 import GlobalUploadBanner from '../../src/components/GlobalUploadBanner'
@@ -354,7 +355,7 @@ const CustomDrawerContent = (props: DrawerContentComponentProps): React.JSX.Elem
       {/* Version Info */}
       <View style={styles.versionContainer}>
         <Image
-          source={logoMark}
+          source={isDark ? logoMarkDark : logoMark}
           style={logoMarkStyle}
           accessible
           accessibilityLabel='WiSaw logo'

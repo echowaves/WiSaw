@@ -12,6 +12,7 @@ import {
 import { EdgeInsets, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import logoMark from '../../../assets/brand/wisaw-mark.png'
+import logoMarkDark from '../../../assets/brand/wisaw-mark-dark.png'
 import * as STATE from '../../state'
 import { getTheme } from '../../theme/sharedStyles'
 
@@ -55,7 +56,7 @@ export default function TandCModal ({
         <View style={styles.card}>
           <View style={styles.heroSection}>
             <Image
-              source={logoMark}
+              source={isDarkMode ? logoMarkDark : logoMark}
               style={styles.heroLogo}
               accessible
               accessibilityLabel='WiSaw logo'

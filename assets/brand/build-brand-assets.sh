@@ -7,6 +7,7 @@
 #   splash.png        splash emblem centred on transparent canvas
 #   favicon.png       web favicon
 #   wisaw-mark.png    soft-edged tile badge used by in-app <Image> branding
+#   wisaw-mark-dark.png  bare coral mark on transparent, for dark-mode surfaces
 #
 # Requires ImageMagick 7. Run from the repo root:
 #   bash assets/brand/build-brand-assets.sh
@@ -46,6 +47,16 @@ magick -size 1024x1024 xc:'#0B1E33' \
 # PNG8 colour threshold at 48px and would quantise the brand coral.
 magick "$EMBLEM" -resize 48x48 -define png:color-type=6 -depth 8 "$A/favicon.png"
 magick "$EMBLEM" -resize 256x256 -depth 8 "$B/wisaw-mark.png"
+
+# Dark-mode mark: the navy tile of wisaw-mark.png has no contrast on dark
+# surfaces, so dark-mode in-app branding uses the bare strokes instead. Rendered
+# from the vector master (the raster master carries the navy field), with the
+# density paired to an explicit resize per the oversized-raster pitfall.
+# color-type 6 pins TrueColorAlpha: the bare mark's flat art drops under
+# ImageMagick's PNG8 colour threshold at <=256 colours and would quantise the
+# brand coral (same guard as the favicon above).
+magick -background none -density 300 "$B/wisaw-mark.svg" \
+  -resize 256x256 -define png:color-type=6 -depth 8 "$B/wisaw-mark-dark.png"
 
 # Splash: emblem centred on transparent; the navy field comes from
 # splash.backgroundColor in app.config.js.
