@@ -287,11 +287,27 @@ function RootLayout (): JSX.Element {
           <Stack
             id='root'
             screenOptions={{
-              headerShown: false
+              headerShown: false,
+              // react-native-screens' RNSScreen defaults its status-bar style to
+              // `auto`, which resolves against the *system* appearance and wins over
+              // the root <StatusBar> (it swizzles childViewControllerForStatusBarStyle).
+              // Setting an explicit theme-driven style keeps the bar readable when the
+              // app theme differs from the system (e.g. light app on a dark system).
+              statusBarStyle: isDarkMode ? 'light' : 'dark'
             }}
           >
             <Stack.Screen name='(drawer)' options={{ headerShown: false }} />
-            <Stack.Screen name='pinch' options={{ presentation: 'fullScreenModal', gestureEnabled: false, headerShown: false }} />
+            <Stack.Screen
+              name='pinch'
+              options={{
+                presentation: 'fullScreenModal',
+                gestureEnabled: false,
+                headerShown: false,
+                // PinchableView paints an always-dark header band under the status
+                // bar (rgba(0,0,0,0.5), both themes) — keep light icons there.
+                statusBarStyle: 'light'
+              }}
+            />
             <Stack.Screen name='modal-input' options={{ presentation: 'modal', headerShown: false }} />
           </Stack>
         </KeyboardProvider>
