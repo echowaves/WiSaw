@@ -24,7 +24,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import appConfig from '../../app.config.js'
 // Bare coral mark on transparent — the in-app mark for both light and dark surfaces.
-import logoMark from '../../assets/brand/wisaw-mark-dark.png'
+import logoMark from '../../assets/brand/wisaw-mark-transparent.png'
 import * as CONST from '../../src/consts'
 import { UploadProvider } from '../../src/contexts/UploadContext'
 import GlobalUploadBanner from '../../src/components/GlobalUploadBanner'

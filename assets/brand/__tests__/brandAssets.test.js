@@ -23,7 +23,7 @@ const readIhdr = (file) => {
 }
 
 describe('brand mark PNG contract', () => {
-  test.each(['wisaw-mark.png', 'wisaw-mark-dark.png'])(
+  test.each(['wisaw-mark.png', 'wisaw-mark-transparent.png'])(
     '%s is 256x256 TrueColorAlpha',
     (file) => {
       const ihdr = readIhdr(file)

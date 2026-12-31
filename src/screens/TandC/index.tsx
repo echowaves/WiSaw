@@ -12,7 +12,7 @@ import {
 import { EdgeInsets, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 
 // Bare coral mark on transparent — the in-app mark for both light and dark surfaces.
-import logoMark from '../../../assets/brand/wisaw-mark-dark.png'
+import logoMark from '../../../assets/brand/wisaw-mark-transparent.png'
 import * as STATE from '../../state'
 import { getTheme } from '../../theme/sharedStyles'
 

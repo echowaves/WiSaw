@@ -6,8 +6,8 @@
 #   adaptive-icon.png Android adaptive foreground, same artwork
 #   splash.png        splash emblem centred on transparent canvas
 #   favicon.png       web favicon
-#   wisaw-mark.png    soft-edged tile badge used by in-app <Image> branding
-#   wisaw-mark-dark.png  bare coral mark on transparent, the in-app mark in both modes
+#   wisaw-mark.png    kit tile badge (navy field); not rendered in-app since the 2026-12-31 revision
+#   wisaw-mark-transparent.png  bare coral mark on transparent, the in-app mark in both modes
 #
 # Requires ImageMagick 7. Run from the repo root:
 #   bash assets/brand/build-brand-assets.sh
@@ -22,14 +22,15 @@ trap 'rm -rf "$WORK"' EXIT
 MASK="$WORK/mask.png"
 EMBLEM="$WORK/emblem.png"
 
-# Preflight: the dark mark renders from the vector master. A missing SVG would
-# abort mid-script after some derived assets were already rewritten, leaving a
-# mixed-state regeneration with only a non-zero exit as the signal.
+# Preflight: the transparent in-app mark renders from the vector master. A
+# missing SVG would abort mid-script after some derived assets were already
+# rewritten, leaving a mixed-state regeneration with only a non-zero exit as
+# the signal.
 [ -f "$B/wisaw-mark.svg" ] || { echo "missing SVG master: $B/wisaw-mark.svg" >&2; exit 1; }
 
 # Soft-edged badge: the whole tile, its alpha feathered to nothing just inside
 # the artwork's own rounded corners so small-size uses (splash emblem, favicon,
-# in-app mark) blend into any background instead of showing a hard box seam.
+# kit badge) blend into any background instead of showing a hard box seam.
 # The feather mask must be written out as a matte-free grayscale file first --
 # an inline gradient carries an opaque matte, which CopyOpacity then copies as
 # "fully opaque" and ImageMagick discards the alpha channel entirely.
@@ -47,7 +48,7 @@ magick "$M" -resize 1024x1024 -background black -flatten -alpha off -depth 8 "$A
 magick -size 1024x1024 xc:'#0B1E33' \
   \( "$M" -resize 660x660 \) -gravity center -composite -alpha off -depth 8 "$A/adaptive-icon.png"
 
-# Web favicon, and the in-app mark at 4x the largest rendered size (72pt).
+# Web favicon, and the kit tile badge at 4x the largest rendered size (72pt).
 # color-type 6 keeps TrueColorAlpha: flat artwork drops under ImageMagick's
 # PNG8 colour threshold at 48px and would quantise the brand coral.
 magick "$EMBLEM" -resize 48x48 -define png:color-type=6 -depth 8 "$A/favicon.png"
@@ -61,7 +62,7 @@ magick "$EMBLEM" -resize 256x256 -depth 8 "$B/wisaw-mark.png"
 # ImageMagick's PNG8 colour threshold at <=256 colours and would quantise the
 # brand coral (same guard as the favicon above).
 magick -background none -density 300 "$B/wisaw-mark.svg" \
-  -resize 256x256 -define png:color-type=6 -depth 8 "$B/wisaw-mark-dark.png"
+  -resize 256x256 -define png:color-type=6 -depth 8 "$B/wisaw-mark-transparent.png"
 
 # Splash: emblem centred on transparent; the navy field comes from
 # splash.backgroundColor in app.config.js.
