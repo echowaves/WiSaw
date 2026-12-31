@@ -1,9 +1,12 @@
 import { Stack } from 'expo-router'
+import { useAtom } from 'jotai'
+import * as STATE from '../../../src/state'
 import { getDefaultScreenOptions } from '../../../src/utils/navigationStyles'
 
 export default function WavesLayout () {
+  const [isDarkMode] = useAtom(STATE.isDarkMode)
   return (
-    <Stack id='waves' screenOptions={getDefaultScreenOptions()}>
+    <Stack id='waves' screenOptions={{ ...getDefaultScreenOptions(), statusBarStyle: isDarkMode ? 'light' : 'dark' }}>
       <Stack.Screen
         name='index'
         options={{

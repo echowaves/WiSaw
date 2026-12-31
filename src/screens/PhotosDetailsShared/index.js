@@ -132,7 +132,7 @@ const PhotosDetailsShared = ({ route }) => {
     return (
       <View style={styles.container}>
         {renderCustomHeader()}
-        <StatusBar barStyle='dark-content' backgroundColor={theme.HEADER_BACKGROUND} />
+        <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} />
         <ScrollView
           style={{ flex: 1 }}
           contentContainerStyle={{ flexGrow: 1 }}
@@ -151,7 +151,7 @@ const PhotosDetailsShared = ({ route }) => {
   return (
     <View style={styles.container}>
       {renderCustomHeader()}
-      <StatusBar barStyle='dark-content' backgroundColor={theme.HEADER_BACKGROUND} />
+      <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} />
       <Text
         style={{
           color: theme.TEXT_PRIMARY,

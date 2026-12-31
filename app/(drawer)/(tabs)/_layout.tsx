@@ -1,11 +1,17 @@
 import { Stack } from 'expo-router'
+import { useAtom } from 'jotai'
 import * as CONST from '../../../src/consts'
-import { SHARED_STYLES } from '../../../src/theme/sharedStyles'
+import * as STATE from '../../../src/state'
+import { getTheme } from '../../../src/theme/sharedStyles'
 import { getDefaultScreenOptions } from '../../../src/utils/navigationStyles'
 
 export default function TabsLayout () {
+  const [isDarkMode] = useAtom(STATE.isDarkMode)
+  // The confirm-friendship route below is the only screen with a native header;
+  // it must follow the app theme so the theme-driven statusBarStyle stays readable.
+  const theme = getTheme(isDarkMode)
   return (
-    <Stack id='tabs' screenOptions={getDefaultScreenOptions()}>
+    <Stack id='tabs' screenOptions={{ ...getDefaultScreenOptions(), statusBarStyle: isDarkMode ? 'light' : 'dark' }}>
       <Stack.Screen
         name='index'
         options={{
@@ -21,10 +27,10 @@ export default function TabsLayout () {
           headerTintColor: CONST.MAIN_COLOR,
           headerBackTitle: '',
           headerStyle: {
-            backgroundColor: SHARED_STYLES.theme.HEADER_BACKGROUND,
+            backgroundColor: theme.HEADER_BACKGROUND,
             borderBottomWidth: 1,
-            borderBottomColor: SHARED_STYLES.theme.HEADER_BORDER,
-            shadowColor: SHARED_STYLES.theme.HEADER_SHADOW,
+            borderBottomColor: theme.HEADER_BORDER,
+            shadowColor: theme.HEADER_SHADOW,
             shadowOffset: {
               width: 0,
               height: 2
@@ -36,7 +42,7 @@ export default function TabsLayout () {
           headerTitleStyle: {
             fontSize: 18,
             fontWeight: '600',
-            color: SHARED_STYLES.theme.TEXT_PRIMARY
+            color: theme.TEXT_PRIMARY
           } as any
         }}
       />
