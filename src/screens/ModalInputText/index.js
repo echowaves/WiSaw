@@ -177,7 +177,7 @@ const ModalInputText = ({ route }) => {
 
   return (
     <View style={styles.container}>
-      <StatusBar barStyle='dark-content' backgroundColor='transparent' translucent />
+      <StatusBar barStyle={isDarkMode ? 'light-content' : 'dark-content'} backgroundColor='transparent' translucent />
       <KeyboardAwareScrollView
         style={{ flex: 1 }}
         contentInsetAdjustmentBehavior='automatic'
