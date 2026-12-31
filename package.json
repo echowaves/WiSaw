@@ -1,8 +1,8 @@
 {
   "name": "wisaw",
   "version": "7.7.2",
-  "buildNumber": "762",
-  "versionCode": 762,
+  "buildNumber": "763",
+  "versionCode": 763,
   "author": "Echowaves Corp.",
   "license": "MIT",
   "main": "expo-router/entry",

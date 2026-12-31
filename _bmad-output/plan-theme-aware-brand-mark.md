@@ -1,0 +1,115 @@
+---
+title: 'Theme-aware WiSaw mark in the drawer and Terms hero'
+type: feature
+ticket: ''
+created: '2026-12-31'
+status: built
+baseline_revision: 'cb470068fdb4c169177efeddf70364354011f04c'
+route: oneshot
+route_source: auto
+risk: low
+review: medium
+review_source: default
+lenses_ran: ['adversarial', 'edge-case-hunter', 'verification-gap']
+review_loop_iteration: 2
+context: ['_bmad-output/plan-frame-wave-brand-swap.md', '_bmad-output/plan-camera-pin-logo-icon-swap.md']
+---
+
+<frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">
+
+## Intent
+
+Per `_bmad-output/spec-theme-aware-brand-mark.md` (the frozen spec for this change): the in-app
+logo mark ships one fixed navy-tile badge and never consults the theme, so on dark surfaces the
+tile loses its silhouette. Light keeps the badge; dark renders the bare coral mark on transparent.
+Both mark call sites (drawer footer, Terms hero) follow the `isDarkMode` atom. Treatment and scope
+were chosen by the user in conversation on 2026-12-31 ("tile on light, bare mark on dark";
+"drawer + terms hero").
+
+</frozen-after-approval>
+
+## Code Map
+
+- `assets/brand/wisaw-mark.svg` — vector master (coral strokes, no field); source for the dark mark.
+- `assets/brand/build-brand-assets.sh` — generator; new block renders `wisaw-mark-dark.png` from the
+  SVG with `-background none -density 300 -resize 256x256 -define png:color-type=6 -depth 8`.
+- `assets/brand/wisaw-mark.png` — light badge; byte-identical to baseline (must-not-change).
+- `app/(drawer)/_layout.tsx` — drawer footer `<Image>` source via `getLogoMark(isDark)`.
+- `src/screens/TandC/index.tsx` — Terms hero `<Image>` source via `getLogoMark(isDarkMode)`.
+- `src/utils/logoMark.js` — `getLogoMark(isDark)`, the one tested mapping both call sites share.
+- `assets/brand/__tests__/brandAssets.test.js` — byte-level IHDR contract test for both committed marks.
+- `src/utils/__tests__/logoMark.test.js` — light/dark selection mapping test (png factory stubs).
+- `package.json` — buildNumber/versionCode 762→763 (commit `122c7165`): the PR author's release
+  build bump riding this branch; release tooling, not feature logic.
+
+## Tasks & Acceptance
+
+- [x] Generator emits `assets/brand/wisaw-mark-dark.png` (256², TrueColorAlpha at IHDR, transparent
+      field, zero navy pixels); all five previously derived assets regenerate pixel-identical.
+- [x] Drawer footer and Terms hero select the mark from the theme atom; rendered box sizes and
+      `accessibilityLabel` unchanged.
+- [x] Light badge byte-identical to baseline; no other derived asset, `app.config.js` or
+      theme-token change (the `package.json` build bump is the separate release commit
+      `122c7165`, recorded in the Code Map).
+- [x] Generator preflight guard: a missing SVG master aborts before any derived asset is rewritten.
+- [x] Regression guards: byte-level PNG contract test and theme-selection mapping test.
+
+## Implementation Notes
+
+- Oneshot: one generator block, two one-line source ternaries, one new derived asset. Risk low:
+  pixels only, no logic, no config or native surface touched.
+- The dark mark renders from the SVG, not the raster master: the master carries the navy field the
+  dark variant must not have. `-density` stays paired with `-resize` per the documented
+  oversized-raster pitfall (`plan-frame-wave-brand-swap.md`).
+- Regeneration on this machine is pixel-identical for all derived assets but differs in PNG encoder
+  bytes (ImageMagick build difference) and embeds `tIME`/`date:*` run-timestamp chunks, so the five
+  committed assets were restored to baseline bytes after each generator run; the spec's identity
+  check is pixel-identity (`magick compare -metric AE` = 0), not byte-identity.
+- `magick identify %[type]` reports PaletteAlpha for the dark mark even after the truecolor guard:
+  documented ImageMagick load-time collapse for ≤256-colour flat art (same false signal the favicon
+  hit). The IHDR colour-type byte (`xxd -s 25 -l 1 -p` = `06`) is the authoritative check.
+- Selection is centralised in `src/utils/logoMark.js` (`getLogoMark`) so both surfaces share one
+  tested mapping instead of two duplicated ternaries.
+- ImageMagick used to record and verify: 7.1.2-39 Q16-HDRI aarch64 c3c401152:20261225. INV-3's
+  pixel-identity guarantee is scoped to this build; other builds may differ in anti-aliasing.
+- Restore ritual covers the sixth asset too: `wisaw-mark-dark.png` carries the same
+  `tIME`/`tEXt`/`iTXt` run-timestamp chunks, so byte diffs after a regeneration run are expected
+  noise on it as well, not a contract violation.
+- Geometry probe (INV-2's cross-variant clause): light-badge coral bbox `170x170+43+43` vs dark-mark
+  opaque bbox `174x174+42+42` at 256px — within anti-alias tolerance, so the two derivation paths
+  keep the same stroke geometry.
+
+## Plan Change Log
+
+- Post-planning (review): generator gained `-define png:color-type=6` on the dark-mark invocation —
+  the bare mark's 243 colours fell under ImageMagick's PNG8 threshold and first shipped as a
+  palette PNG, violating REQ-01's TrueColorAlpha contract; re-render verified pixel-identical
+  (`AE 0`) with IHDR byte `06`.
+- Post-planning (review): spec verification reworded from byte-identity to pixel-identity for
+  generator re-runs (timestamp chunks make byte-identity unachievable for every derived asset).
+- Post-review (bmad-review lenses, 2026-12-31): 14 of 15 findings patched or recorded — package.json
+  bump and its provenance recorded here and in the result record; frontmatter synced with the
+  triage log; REQ-05 citation fixed; generator preflight guard added; cold-start hydration window
+  acknowledged in the spec; ImageMagick version, restore-ritual extension and geometry probe
+  recorded; manual-check owner named; regression tests added with the shared `getLogoMark` helper.
+  One finding rejected as stated (manifest column alignment — see Review Triage Log).
+
+## Review Triage Log
+
+- medium review (one independent reviewer, fresh two-pass): 0 high / 0 medium / 2 low; both patched
+  (see Plan Change Log). No code defects found; theme-reactivity, caller coverage, asset contracts,
+  policy surface and lint/tsc/jest claims all verified reproducing by the reviewer.
+  - Rejected findings: none.
+- bmad-review lenses (adversarial, edge-case-hunter, verification-gap; three independent fresh
+  reviewers): 15 findings — 12 adversarial, 1 edge-case claim (overlap of the package.json gap),
+  2 verification gaps. All confirmed against the code/diff; 14 patched or recorded via the Plan
+  Change Log, 1 rejected:
+  - **manifest column alignment — rejected as stated:** the asset name `wisaw-mark-dark.png`
+    (19 chars) is longer than the manifest's description column (18), so padding to the shared
+    column is impossible without renaming the committed asset; cosmetic only, left as-is.
+
+## Verification
+
+See `spec-theme-aware-brand-mark-result.md` for the per-requirement proof table and executed
+commands. Live theme-toggle on a device: NOT VERIFIED (no tap automation in this environment);
+composited previews of badge-over-light and bare-mark-over-dark QC'd instead.

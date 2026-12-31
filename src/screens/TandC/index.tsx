@@ -11,9 +11,9 @@ import {
 } from 'react-native'
 import { EdgeInsets, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 
-import logoMark from '../../../assets/brand/wisaw-mark.png'
 import * as STATE from '../../state'
 import { getTheme } from '../../theme/sharedStyles'
+import { getLogoMark } from '../../utils/logoMark'
 
 export const TANDC_DESCRIPTION =
   'WiSaw is a shared space for real-time moments. Help keep it safe, welcoming, and authentic for everyone nearby.'
@@ -55,7 +55,7 @@ export default function TandCModal ({
         <View style={styles.card}>
           <View style={styles.heroSection}>
             <Image
-              source={logoMark}
+              source={getLogoMark(isDarkMode)}
               style={styles.heroLogo}
               accessible
               accessibilityLabel='WiSaw logo'
