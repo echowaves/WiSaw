@@ -101,7 +101,10 @@ WiSaw users post one capture to many waves with zero target selection for the au
 
 | Story | Chunky Vertical Slice | Requirements Covered | Binding Invariants | OKRs Moved |
 | --- | --- | --- | --- | --- |
-| — | To be filled by the slicing run (`slice.md`) | — | — | — |
+| 1 — One capture posts to many waves | Capture → picker → multi-wave attach, plus the compatibility spine (Phase 1 additive migrations + the `clientProtocol` declaration) | REQ-01..13, REQ-21, REQ-33, REQ-36, REQ-37 | INV-1, INV-2, INV-3, INV-6 | — (no OKRs in input; `Done when` checks stand as interim) |
+| 2 — Frozen photos are forever | Record-level seal, unfreeze rescue, delete vs remove, curation survival | REQ-14, REQ-18..20, REQ-23..25, REQ-33 | INV-4, INV-5 | — |
+| 3 — Auto waves guard themselves — and clone out | User-action guards, clone, derived status display, management list, two-role model | REQ-10, REQ-14..18, REQ-22, REQ-34, REQ-35 | INV-8 | — |
+| 4 — Reports keep the corpus honest | Report intake, public count, rolling posting ban, owner moderation, production delivery | REQ-26..32 | INV-7 | — |
 
 ## Done when
 

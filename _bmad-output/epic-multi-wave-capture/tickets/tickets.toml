@@ -48,6 +48,7 @@ references = [
 after = []
 hitl = true # a person deploys the Phase 1 backend to staging and runs the old-client smoke on a store-version build
 risk = "high"
+plan_checkpoint = true # user approved 2027-01-01: plan review on the high-risk spine story only
 refine = true
 
 [[entry]]
