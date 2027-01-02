@@ -29,8 +29,9 @@ A frozen wave is WiSaw's permanent record: nothing in it may change anymore. Thi
 - **REQ-18 — Seal predicate:** WHEN a photo belongs to any wave frozen under the unified predicate — manual freeze, or an auto wave past its date window or one month past unpinning — THEN the system shall treat the photo as sealed for declared clients.
 - **REQ-18 — Sealed delete gate:** WHEN a declared client deletes a photo belonging to any frozen wave, the system shall reject the deletion, from any screen, owner exemption included.
 - **REQ-18 — Sealed comment gates:** WHEN a declared client posts a comment on, or deletes a comment from, a photo belonging to any frozen wave, the system shall reject the action, owner and facilitator exemptions included.
-- **REQ-14 — Auto-wave edit rejection:** WHEN a declared client edits an auto wave, the system shall reject the edit; the system shall never allow unfreezing an auto wave.
+- **REQ-14 — Auto-wave edit rejection:** WHEN a declared client edits an auto wave, the system shall reject the edit.
 - **REQ-19 — Unfreeze rescue:** WHEN the owner of a frozen non-auto wave unfreezes it, the system shall allow any member of that wave to remove photos from the wave and make wave changes until the owner re-freezes.
+- **REQ-19 — Auto never unfrozen:** The system shall never allow unfreezing an auto wave.
 - **REQ-19 — Sealed after rescue:** WHEN a photo is removed from a wave during the rescue window, the system shall keep it sealed while it belongs to any other frozen wave.
 - **REQ-20 — Geo toggle owner-only:** Only a wave's owner shall enable or disable the wave's geo bounds.
 - **REQ-20 — Frozen field-edit window (AD-16):** WHEN a declared client edits fields of a frozen non-auto wave, the system shall accept only the unfreeze transition; the system shall reject field edits — the geo toggle included — until the rescue window opens, and shall reject them again once the owner re-freezes.

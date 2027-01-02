@@ -26,16 +26,19 @@ Every user can see how much abuse a photo has drawn and add one report: a requir
 
 ## Requirements
 
-- **REQ-26 — Dedupe:** The system shall accept at most one report per user per photo; WHEN a user reports a photo they already reported, the system shall refuse the second report and preserve the first.
+- **REQ-26 — Dedupe:** The system shall accept at most one report per user per photo.
+- **REQ-26 — Repeat report:** WHEN a user reports a photo they already reported, the system shall create no new record and return the existing report — an idempotent upsert that preserves the first report.
 - **REQ-27 — Reason by scope:** The system shall require a non-empty reason for a wave-scoped report from a declared client, and shall accept a global-feed report without a reason.
 - **REQ-28 — Public count:** The system shall show the abuse-report count per photo to every user at all times; the count shall include pending reports only and shall never be hidden by a seal.
 - **REQ-29 — Posting ban:** IF a declared client has more than three pending reports against their photos within the past ten days, across all contexts, THEN the system shall reject their new photo posts.
 - **REQ-30 — Ban aging:** The system shall lift a posting ban when counted reports in the ten-day window fall to three or fewer; the system shall compute the ban from the rolling window and never store ban state.
-- **REQ-31 — Dismissal:** The system shall let the wave owner dismiss abuse reports; dismissed reports shall not count toward the posting ban; the system shall never remove reports; the app shall keep dismissed reports listed with a Dismissed marker.
+- **REQ-31 — Dismissal:** The system shall let the wave owner dismiss abuse reports; dismissed reports shall not count toward the posting ban; the system shall never remove reports.
+- **REQ-31 — Dismissed marker (UX rule):** The app shall keep dismissed reports listed with a Dismissed marker.
 - **REQ-32 — Information-only:** IF a report targets a photo that belongs to any frozen wave, THEN the system shall record it with its reason, show it to no user, count it in neither the public count nor the posting ban, and make it available to administrators for analysis.
 - **REQ-32 — Informational permanence:** Once recorded informational, the system shall keep the report informational.
 - **REQ-32 — Moderation visibility:** The moderation report list shall exclude informational reports for all clients.
-- **REQ-22/31 — Owner-only moderation (AD-11):** For declared clients, the system shall gate report dismissal and wave ban to the wave owner; the app's moderation surface shall offer Dismiss, Remove from wave, and Ban from wave, owner-only.
+- **REQ-31 — Owner-only gate (AD-11):** For declared clients, the system shall gate report dismissal and wave ban to the wave owner.
+- **REQ-31 — Moderation surface (UX rule):** The app's moderation surface shall offer Dismiss, Remove from wave, and Ban from wave, owner-only.
 - **REQ-29 — Ban presentation (UX rule):** The app shall show the posting-ban state as a dimmed capture button with an info message on tap; commenting, removing, and picker browsing shall remain available.
 - **REQ-36 — Old clients preserved:** A client that does not declare the new version shall keep the legacy all-time ban (all statuses) and today's facilitator-gated moderation.
 
@@ -48,7 +51,7 @@ Every user can see how much abuse a photo has drawn and add one report: a requir
 
 | Case / ID | Input / Condition | Expected Observable Output | Check Method |
 | --- | --- | --- | --- |
-| [REQ-26] | Same user reports the same photo twice (declared) | Second report refused with the already-reported state; first report preserved | Automated test + live check |
+| [REQ-26] | Same user reports the same photo twice (declared) | No second record is created — the existing report is returned; the app shows the already-reported state | Automated test + live check |
 | [REQ-27] | Wave-scoped report with empty reason; global-feed report with no reason | Wave-scoped refused with inline validation hint; global-feed accepted | Automated test + live check |
 | [REQ-28] | Report a photo, then seal it | Count visible to every user at all times, pending only, never hidden by the seal | Live check |
 | [REQ-29 / REQ-30] | Four pending reports against one user's photos within ten days, across contexts (declared) | New photo posts rejected everywhere; with three, allowed; aging a report out re-enables posting with no stored ban state | Automated test at the createPhoto seam — both branches: declaration absent → legacy all-time ban; present → rolling window |

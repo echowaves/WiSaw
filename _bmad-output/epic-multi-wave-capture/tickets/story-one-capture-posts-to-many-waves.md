@@ -43,7 +43,8 @@ Waves are WiSaw's topic groupings of photos; today one capture belongs to exactl
 - **REQ-09 — Selection visibility:** The app shall show the count of pinned target waves before the capture is taken.
 - **REQ-10 — Auto-wave class:** The system shall treat auto waves as a distinct wave class with a system-controlled lifecycle: pinned, unpinned, frozen.
 - **REQ-11 — Unpinning:** WHEN the user moves outside a pinned auto wave's geo bounds, or a new season's auto wave becomes pinned, the system shall unpin the previous auto wave.
-- **REQ-12 — Freeze timing:** The system shall freeze an unpinned auto wave one month after unpinning; WHEN a declared client captures into a frozen auto wave, the system shall reject the attach.
+- **REQ-12 — Freeze timing:** The system shall freeze an unpinned auto wave one month after unpinning.
+- **REQ-12 — Frozen capture rejection:** WHEN a declared client captures into a frozen auto wave, the system shall reject the attach.
 - **REQ-13 — Re-pinning:** WHEN the user returns inside an unpinned auto wave's bounds before it freezes, the system shall re-pin it as the user's pinned auto wave.
 - **REQ-21 — Geo rejection:** IF a photo's capture location lies outside the bounds of a geo-bound target wave, THEN the system shall reject the attach.
 - **REQ-33 — Activity on post:** WHEN a photo is posted to a wave, the system shall bump that wave's last-activity timestamp; wave lists shall sort by last activity.
