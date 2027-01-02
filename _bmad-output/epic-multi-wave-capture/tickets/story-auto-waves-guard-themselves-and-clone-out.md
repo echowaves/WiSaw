@@ -7,7 +7,7 @@ covers: [REQ-10, REQ-14, REQ-15, REQ-16, REQ-17, REQ-18, REQ-22, REQ-34, REQ-35]
 invariants: [INV-8]
 context: [../WiSaw.cdk/lambda-fns/controllers/waves/delete.ts, ../WiSaw.cdk/lambda-fns/controllers/waves/mergeWaves.ts, ../WiSaw.cdk/lambda-fns/controllers/waves/joinOpenWave.ts, ../WiSaw.cdk/lambda-fns/controllers/waves/joinWaveByInvite.ts, ../WiSaw.cdk/lambda-fns/controllers/waves/createWaveInvite.ts, ../WiSaw.cdk/lambda-fns/controllers/waves/revokeWaveInvite.ts, ../WiSaw.cdk/lambda-fns/controllers/waves/assignFacilitator.ts, ../WiSaw.cdk/lambda-fns/controllers/waves/removeFacilitator.ts, ../WiSaw.cdk/lambda-fns/controllers/waves/removeUserFromWave.ts, ../WiSaw.cdk/lambda-fns/controllers/waves/addPhoto.ts, ../WiSaw.cdk/lambda-fns/controllers/waves/listWaves.ts, src/screens/WavesHub/index.js, src/screens/WaveDetail/index.js, src/screens/WaveMembers/index.js, src/components/WaveCard/index.js, src/components/WavePhotoStrip/index.js, _bmad-output/epic-multi-wave-capture/arch-epic-multi-wave-capture/arch-epic-multi-wave-capture.md, _bmad-output/epic-multi-wave-capture/arch-epic-multi-wave-capture/contract.yaml, _bmad-output/epic-multi-wave-capture/ux-epic-multi-wave-capture/DESIGN.md, _bmad-output/epic-multi-wave-capture/ux-epic-multi-wave-capture/EXPERIENCE.md, _bmad-output/epic-multi-wave-capture/ux-epic-multi-wave-capture/mockups/key-waves-list.html, _bmad-output/epic-multi-wave-capture/ux-epic-multi-wave-capture/mockups/key-wave-detail-frozen.html]
 after: [1, 2]
-refined: false
+refined: true
 hitl: true
 risk: medium
 ---

@@ -7,7 +7,7 @@ covers: [REQ-14, REQ-18, REQ-19, REQ-20, REQ-23, REQ-24, REQ-25, REQ-33]
 invariants: [INV-4, INV-5]
 context: [../WiSaw.cdk/lambda-fns/controllers/photos/delete.ts, ../WiSaw.cdk/lambda-fns/controllers/comments/create.ts, ../WiSaw.cdk/lambda-fns/controllers/comments/delete.ts, ../WiSaw.cdk/lambda-fns/controllers/waves/removePhoto.ts, ../WiSaw.cdk/lambda-fns/controllers/waves/update.ts, ../WiSaw.cdk/lambda-fns/controllers/waves/_isPhotoInFrozenWave.ts, ../WiSaw.cdk/lambda-fns/controllers/waves/_isPhotoInFrozenWaveForUser.ts, ../WiSaw.cdk/lambda-fns/controllers/waves/_isWaveFrozen.ts, src/components/Photo/index.js, src/components/PhotoActionButtons/index.js, src/screens/WaveDetail/index.js, _bmad-output/epic-multi-wave-capture/arch-epic-multi-wave-capture/arch-epic-multi-wave-capture.md, _bmad-output/epic-multi-wave-capture/arch-epic-multi-wave-capture/contract.yaml, _bmad-output/epic-multi-wave-capture/ux-epic-multi-wave-capture/DESIGN.md, _bmad-output/epic-multi-wave-capture/ux-epic-multi-wave-capture/EXPERIENCE.md, _bmad-output/epic-multi-wave-capture/ux-epic-multi-wave-capture/mockups/key-photo-actions.html, _bmad-output/epic-multi-wave-capture/ux-epic-multi-wave-capture/mockups/key-wave-detail-frozen.html]
 after: [1]
-refined: false
+refined: true
 hitl: true
 risk: medium
 ---

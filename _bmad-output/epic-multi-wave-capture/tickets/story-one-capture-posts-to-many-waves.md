@@ -7,7 +7,7 @@ covers: [REQ-01, REQ-02, REQ-03, REQ-04, REQ-05, REQ-06, REQ-07, REQ-08, REQ-09,
 invariants: [INV-1, INV-2, INV-3, INV-6]
 context: [src/components/PhotosListFooter/index.js, src/hooks/useCameraCapture.js, src/screens/PhotosList/upload/photoUploadService.js, src/screens/WaveDetail/index.js, src/screens/PhotoSelectionMode/index.js, src/utils/gatedMutationLink.js, src/utils/groupingStorage.js, ../WiSaw.cdk/graphql/schema.graphql, ../WiSaw.cdk/lambda-fns/index.ts, ../WiSaw.cdk/migrations/20261210120000-create-device-join-grants.js, ../WiSaw.cdk/lambda-fns/controllers/waves/addPhoto.ts, ../WiSaw.cdk/lambda-fns/controllers/waves/listWaves.ts, ../WiSaw.cdk/lambda-fns/controllers/waves/autoGroupPhotosIntoWaves.ts, ../WiSaw.cdk/lambda-fns/controllers/waves/_updatePhotosCount.ts, _bmad-output/epic-multi-wave-capture/arch-epic-multi-wave-capture/arch-epic-multi-wave-capture.md, _bmad-output/epic-multi-wave-capture/arch-epic-multi-wave-capture/contract.yaml, _bmad-output/epic-multi-wave-capture/ux-epic-multi-wave-capture/DESIGN.md, _bmad-output/epic-multi-wave-capture/ux-epic-multi-wave-capture/EXPERIENCE.md, _bmad-output/epic-multi-wave-capture/ux-epic-multi-wave-capture/mockups/key-capture-picker.html]
 after: []
-refined: false
+refined: true
 hitl: true
 risk: high
 plan_checkpoint: true

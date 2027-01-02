@@ -7,7 +7,7 @@ covers: [REQ-26, REQ-27, REQ-28, REQ-29, REQ-30, REQ-31, REQ-32]
 invariants: [INV-7]
 context: [../WiSaw.cdk/lambda-fns/controllers/photos/create.ts, ../WiSaw.cdk/lambda-fns/controllers/waves/reportWavePhoto.ts, ../WiSaw.cdk/lambda-fns/controllers/abuseReports/create.ts, ../WiSaw.cdk/lambda-fns/controllers/waves/dismissWaveReport.ts, ../WiSaw.cdk/lambda-fns/controllers/waves/banUserFromWave.ts, ../WiSaw.cdk/lambda-fns/controllers/waves/listWaveAbuseReports.ts, src/components/Photo/reducer.js, src/components/PhotoActionButtons/index.js, src/hooks/usePhotoActions.js, src/screens/WaveModeration/index.js, src/components/PhotosListFooter/index.js, _bmad-output/epic-multi-wave-capture/arch-epic-multi-wave-capture/arch-epic-multi-wave-capture.md, _bmad-output/epic-multi-wave-capture/arch-epic-multi-wave-capture/contract.yaml, _bmad-output/epic-multi-wave-capture/ux-epic-multi-wave-capture/DESIGN.md, _bmad-output/epic-multi-wave-capture/ux-epic-multi-wave-capture/EXPERIENCE.md, _bmad-output/epic-multi-wave-capture/ux-epic-multi-wave-capture/mockups/key-photo-actions.html, _bmad-output/epic-multi-wave-capture/ux-epic-multi-wave-capture/mockups/key-moderation.html]
 after: [1, 2]
-refined: false
+refined: true
 hitl: true
 risk: medium
 ---
