@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Forge Report — Multi-Wave Photo Capture</title>
+<style>
+  :root {
+    --ink: #2b2620;
+    --paper: #faf6ee;
+    --card: #fffdf7;
+    --accent: #8e2430;
+    --accent-dark: #6d1a24;
+    --muted: #7a7062;
+    --line: #e4dccb;
+    --ok: #3d6b4f;
+    --no: #8e2430;
+    --watch: #9a6b1f;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: Georgia, 'Times New Roman', serif;
+    line-height: 1.55;
+    padding: 48px 20px 80px;
+  }
+  .sheet { max-width: 880px; margin: 0 auto; }
+  header { text-align: center; margin-bottom: 40px; }
+  header .kicker {
+    font-family: 'Courier New', monospace;
+    text-transform: uppercase;
+    letter-spacing: 0.25em;
+    font-size: 12px;
+    color: var(--muted);
+    margin-bottom: 10px;
+  }
+  h1 { font-size: 34px; font-weight: normal; letter-spacing: 0.01em; }
+  h1 em { color: var(--accent); font-style: italic; }
+  .meta { font-size: 13px; color: var(--muted); margin-top: 10px; font-family: 'Courier New', monospace; }
+  .seal-row { display: flex; justify-content: center; margin: 28px 0 8px; }
+  h2 {
+    font-size: 15px;
+    text-transform: uppercase;
+    letter-spacing: 0.18em;
+    color: var(--accent-dark);
+    border-bottom: 1px solid var(--line);
+    padding-bottom: 8px;
+    margin: 44px 0 18px;
+    font-weight: normal;
+  }
+  .outcome {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-left: 4px solid var(--accent);
+    padding: 20px 24px;
+    font-size: 16px;
+  }
+  .outcome p + p { margin-top: 10px; }
+  ul { list-style: none; }
+  .decisions li, .rejected li, .weak li {
+    padding: 8px 0 8px 26px;
+    position: relative;
+    border-bottom: 1px dotted var(--line);
+    font-size: 15px;
+  }
+  .decisions li::before { content: '◆'; color: var(--ok); position: absolute; left: 4px; font-size: 11px; top: 12px; }
+  .rejected li::before { content: '✕'; color: var(--no); position: absolute; left: 4px; font-size: 12px; top: 10px; font-family: 'Courier New', monospace; }
+  .weak li::before { content: '▲'; color: var(--watch); position: absolute; left: 4px; font-size: 11px; top: 12px; }
+  .group-label {
+    font-family: 'Courier New', monospace;
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+    color: var(--muted);
+    margin: 18px 0 4px;
+  }
+  .reason { color: var(--muted); font-style: italic; }
+  .voices { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  @media (max-width: 640px) { .voices { grid-template-columns: 1fr; } }
+  .voice {
+    background: var(--card);
+    border: 1px solid var(--line);
+    padding: 12px 14px;
+    font-size: 13.5px;
+  }
+  .voice .who { font-weight: bold; font-size: 14px; }
+  .voice .who .icon { margin-right: 6px; }
+  .voice .role { color: var(--muted); font-family: 'Courier New', monospace; font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; }
+  .voice .say { margin-top: 6px; color: var(--ink); }
+  footer {
+    margin-top: 56px;
+    padding-top: 20px;
+    border-top: 1px solid var(--line);
+    font-size: 13px;
+    color: var(--muted);
+    text-align: center;
+    font-family: 'Courier New', monospace;
+  }
+  footer code { background: var(--card); border: 1px solid var(--line); padding: 1px 6px; font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="sheet">
+
+  <header>
+    <div class="kicker">BMad · Forge Idea · Session Record</div>
+    <h1>Multi-Wave Photo <em>Capture</em></h1>
+    <div class="meta">WiSaw · forged 2026-12-31 → 2027-01-01 · status: HARDENED</div>
+  </header>
+
+  <div class="seal-row">
+    <!-- Wax seal -->
+    <svg width="220" height="220" viewBox="0 0 240 240" role="img" aria-label="Wax seal stamped HARDENED">
+      <defs>
+        <radialGradient id="wax" cx="42%" cy="38%" r="75%">
+          <stop offset="0%" stop-color="#a83240"/>
+          <stop offset="55%" stop-color="#8e2430"/>
+          <stop offset="100%" stop-color="#6d1a24"/>
+        </radialGradient>
+      </defs>
+      <g transform="rotate(-6 120 120)">
+        <path d="M120,18 C152,12 186,32 202,58 C218,84 228,110 218,142 C208,178 182,206 146,218 C114,228 78,218 54,196 C29,174 13,144 19,108 C25,72 46,44 76,29 C91,21 104,21 120,18 Z"
+              fill="url(#wax)" stroke="#5c161f" stroke-width="2"/>
+        <circle cx="120" cy="120" r="82" fill="none" stroke="#f0dcc0" stroke-opacity="0.35" stroke-width="2.5"/>
+        <circle cx="120" cy="120" r="74" fill="none" stroke="#f0dcc0" stroke-opacity="0.2" stroke-width="1"/>
+        <text x="120" y="88" text-anchor="middle" font-family="Georgia, serif" font-size="13" letter-spacing="4" fill="#f0dcc0" fill-opacity="0.85">FORGE</text>
+        <text x="120" y="126" text-anchor="middle" font-family="Georgia, serif" font-size="26" letter-spacing="2" font-weight="bold" fill="#f6e8cf">HARDENED</text>
+        <text x="120" y="152" text-anchor="middle" font-family="Georgia, serif" font-size="12" letter-spacing="2" fill="#f0dcc0" fill-opacity="0.8">2027 · 01 · 01</text>
+        <path d="M96,166 L120,172 L144,166" fill="none" stroke="#f0dcc0" stroke-opacity="0.5" stroke-width="1.5"/>
+      </g>
+    </svg>
+  </div>
+
+  <h2>Outcome</h2>
+  <div class="outcome">
+    <p><strong>Hardened.</strong> The idea survived six rounds of pressure-testing and is now a buildable decision set: the same photo posts to multiple waves; a slide-up picker beside the capture button chooses the targets; auto waves, an absolute freeze, a record-level photo seal, and a deduped abuse/ban system restructure the wave model around it.</p>
+    <p>The forge's biggest corrections: the backend <em>deliberately</em> enforced one-wave-per-photo (move semantics) — this idea inverts it; "the way it currently works" was wrong about auto-grouping (manual batch, not capture-time); and three locked rules multiplied into a rolling, universal photo seal — confirmed as intended time-capsule semantics, with an out-of-system admin as the sole deletion outlet.</p>
+  </div>
+
+  <h2>Decisions that survived</h2>
+  <div class="group-label">Model &amp; membership</div>
+  <ul class="decisions">
+    <li>Photos belong to multiple waves; the capturing user's UUID must belong to every target wave.</li>
+    <li>Every photo belongs to exactly one auto wave + zero or more non-auto waves.</li>
+    <li>Auto wave: personal, system-controlled, pinned always-on target; active → inactive (move/season) → frozen (inactive + 1 month); revives if the user returns before freezing; ownership fixed; no actions by anyone, owner included.</li>
+    <li>Owner may clone an auto wave into a shareable non-auto wave referencing the same photo records (snapshot; frozen sources cloneable).</li>
+    <li>Assignment reuses the existing auto-group find-or-create (location + season) at capture time; the manual batch survives for legacy photos.</li>
+    <li>Roles simplified to owner + participant — facilitator dies.</li>
+    <li>No private photos: everything is in the global feed; waves organize, never hide.</li>
+  </ul>
+  <div class="group-label">Freeze · geo · seal</div>
+  <ul class="decisions">
+    <li>Freeze = absolute immutability for all actions, all users; only a non-auto wave's owner can temporarily unfreeze; auto waves can never be unfrozen.</li>
+    <li>Only the owner toggles geo bounds; out-of-range photos rejected (picker mirrors the server's eligibility).</li>
+    <li>Record-level seal: a photo in any frozen wave is immutable for everyone — no deletion, no commenting, anywhere it shows; curation (add/remove from unfrozen waves) survives.</li>
+    <li>Sealed photos: deletion happens only at the DB level, by an admin outside the system — no in-system build.</li>
+    <li>Deleting a photo ≠ removing from a wave — distinct in API and UI.</li>
+  </ul>
+  <div class="group-label">Picker &amp; lists</div>
+  <ul class="decisions">
+    <li>Slide-up picker on every capture-capable screen: unfrozen waves only, sorted by last activity, current auto pinned top, wave-card items with horizontal photo strips.</li>
+    <li>Toggles persist per wave; multiple active non-auto waves; selection count visible before shooting.</li>
+    <li>Management screen shows all waves regardless of status.</li>
+    <li>One reusable status component: <code>[AUTO]</code> class chip + one lifecycle chip, <code>[FROZEN] &gt; [ACTIVE] &gt; [INACTIVE]</code>.</li>
+  </ul>
+  <div class="group-label">Abuse</div>
+  <ul class="decisions">
+    <li>One report per user per photo; wave-scoped reports need a reason, global-feed reports don't.</li>
+    <li>Report count per photo visible to everyone, at all times.</li>
+    <li>Ban: 4+ reports against a user's photos in 10 days → no new photo uploads; computed from the rolling window, never stored; lifts as reports age out; dismissed reports don't count.</li>
+    <li>Reports on immutable photos: information-only — recorded, invisible, uncounted, ban-neutral; admin material.</li>
+  </ul>
+  <div class="group-label">Release &amp; compatibility</div>
+  <ul class="decisions">
+    <li><strong>Verdict: backwards compatible — verified.</strong> Additive schema only; parallel mutations for new semantics; version-gated enforcement via <code>appVersion</code> injected through the existing <code>gatedMutationLink</code> rewrite path; destructive migrations deferred post-rollout.</li>
+    <li>Major functions keep working for store clients: posting/deleting, comments, auto-group batch, and friend P2P (untouched this build) ride unchanged or legacy-path mutations; the absolute seal and the ban bind new-client traffic until rollout completes.</li>
+  </ul>
+  <div class="group-label">Adjacent — separate forge</div>
+  <ul class="decisions">
+    <li>Private/public wave types (owner shares private waves with connected friends) and introduction chains via shared waves — split confirmed, to be forged on their own.</li>
+  </ul>
+
+  <h2>Rejected, and why</h2>
+  <ul class="rejected">
+    <li><strong>Owner freeze exemptions</strong> <span class="reason">— freeze absolute, so the "closed" banner stays trustworthy.</span></li>
+    <li><strong>Season-end auto-wave freeze</strong> <span class="reason">— superseded: freeze = inactive + 1 month; season drives naming/matching only.</span></li>
+    <li><strong>Membership-level seal</strong> <span class="reason">— record-level chosen: a photo in any frozen wave is sealed everywhere; curation survives via unfrozen-wave removal.</span></li>
+    <li><strong>Admin as an in-system role</strong> <span class="reason">— the admin operates outside the system (DB-level); nothing to build.</span></li>
+    <li><strong>Eager auto-wave creation</strong> <span class="reason">— lazy find-or-create at capture; transits mint no empty waves.</span></li>
+    <li><strong>Copying photo records for clones</strong> <span class="reason">— shared references; one photo, one identity.</span></li>
+  </ul>
+
+  <h2>Weak points that survived</h2>
+  <ul class="weak">
+    <li>WaveDetail pattern reuse never confirmed — working reading: a horizontal "your waves" strip; verify at plan time.</li>
+    <li>Auto-wave geo geometry: anchor thresholds (15/50/300/2000 km) vs owner-wave radius — one definition needed for deactivation.</li>
+    <li>Inactivity detection mechanics — when/how <code>deactivatedAt</code> is written decides freeze timing.</li>
+    <li>No auto-wave flag in the schema (convention only) — a first-class marker is needed; <code>mergeWaves</code> must exclude auto waves.</li>
+    <li><code>delete.ts</code>: no visible creator check beyond the frozen gate; count updated for one wave only (<code>LIMIT 1</code>) — verify and fix for multi-membership.</li>
+  </ul>
+
+  <h2>Voices that pressure-tested the idea</h2>
+  <div class="voices">
+    <div class="voice"><span class="who"><span class="icon">👷🏿‍♂️</span>Winston</span> <span class="role">System Architect · installed</span><div class="say">Read the live code before every decision: move semantics, the two clocks, the exemption map.</div></div>
+    <div class="voice"><span class="who"><span class="icon">📸</span>Nina</span> <span class="role">Photographer · generated</span><div class="say">Surfaced the +1-month vs season clock collision on a real wave list.</div></div>
+    <div class="voice"><span class="who"><span class="icon">👩🏽‍💼</span>Sofia</span> <span class="role">Product Owner · installed</span><div class="say">Forced the split: capture core hardened, social graph to its own forge.</div></div>
+    <div class="voice"><span class="who"><span class="icon">🌱</span>Petra</span> <span class="role">Retention advocate · generated</span><div class="say">Split it — but sequence the social half deliberately, not "someday."</div></div>
+    <div class="voice"><span class="who"><span class="icon">😤</span>Grumbal</span> <span class="role">The Adversary · custom</span><div class="say">The 3am pages: silent cross-posted waves and immortal, visible abuse.</div></div>
+    <div class="voice"><span class="who"><span class="icon">🧑🏻‍🔧</span>Yui</span> <span class="role">The Craftsman · custom</span><div class="say">Clone identity — share or duplicate; status chips — one derivation, one component.</div></div>
+    <div class="voice"><span class="who"><span class="icon">🌷</span>Inês</span> <span class="role">A friend receiving a clone · generated</span><div class="say">Demanded the clone's sealed state be legible — museum or album, tell me which.</div></div>
+    <div class="voice"><span class="who"><span class="icon">🤯</span>Boundary</span> <span class="role">Edge-Case Hunter · custom</span><div class="say">Walked the sentence-vs-sentence conflict on immutable-photo reports; picker flapping and empty states.</div></div>
+    <div class="voice"><span class="who"><span class="icon">🧳</span>Tomás</span> <span class="role">First week in a new city · generated</span><div class="say">The empty picker is a front door, not a footnote — later dissolved by the auto-wave guarantee.</div></div>
+    <div class="voice"><span class="who"><span class="icon">👩🏾‍🔬</span>Mary</span> <span class="role">Business Analyst · installed</span><div class="say">Did the compound-seal arithmetic: every photo sealed a month after its owner moves on.</div></div>
+    <div class="voice"><span class="who"><span class="icon">🚐</span>Sérgio</span> <span class="role">Day-tripper · generated</span><div class="say">The test case against eager wave creation: transits leave no empty albums.</div></div>
+    <div class="voice"><span class="who"><span class="icon">🛡️</span>Tavo</span> <span class="role">Moderator · generated</span><div class="say">Every report on an old photo, every week, no answer — until the admin path landed.</div></div>
+    <div class="voice"><span class="who"><span class="icon">🧑🏽‍⚖️</span>Level</span> <span class="role">Claim Checker · custom</span><div class="say">Public counts need evidence: no rate limit → dedupe; the information-only channel as the only coherent reading.</div></div>
+    <div class="voice"><span class="who"><span class="icon">👩🏿‍🎨</span>Sally</span> <span class="role">UX Designer · installed</span><div class="say">Status readable at a glance; empty and placeholder states as first-class.</div></div>
+  </div>
+
+  <footer>
+    Session file: <code>_bmad-output/forge-multi-wave-capture/forge-multi-wave-capture.md</code><br>
+    Next: hand the forged file to <code>bmad-agent-dev</code> / <code>bmad-build</code> for a build plan — <code>feat/&lt;slug&gt;</code> branches, app + <code>../WiSaw.cdk</code>, plan in <code>_bmad-output/</code>.
+  </footer>
+
+</div>
+</body>
+</html>

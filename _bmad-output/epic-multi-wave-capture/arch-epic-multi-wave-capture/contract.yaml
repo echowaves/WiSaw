@@ -1,0 +1,315 @@
+# contract.yaml — canonical machine-readable contract for the multi-wave capture epic.
+# Companion to arch-epic-multi-wave-capture.md (AD-n references resolve there).
+# Epic: _bmad-output/epic-multi-wave-capture/epic-multi-wave-capture.md (REQ-01..37, INV-1..8)
+# Backend repo: ../WiSaw.cdk (graphql/schema.graphql, lambda-fns/). App repo: this repo.
+# Status: FINAL — contract decisions user-confirmed 2027-01-01 (open questions 1-4 + defaults locked,
+# 3(e) resolved by the final UX companion, AD-16 confirmed at the finalize read: "frozen is frozen
+# for everything"). Only the arch doc's Open question 5 (epic OKRs — no numeric targets yet) remains
+# open, and it is non-blocking. See arch doc Open questions.
+
+epic: multi-wave-capture
+status: final
+updated: "2027-01-01"
+decisionsConfirmed: "2027-01-01"
+
+# ---------------------------------------------------------------------------
+# Shared rules (bind every operation below)
+# ---------------------------------------------------------------------------
+rules:
+  membershipGate:
+    id: INV-1
+    rule: >
+      The backend adds a photo to a wave only when the acting user is a member
+      of that wave (WaveUsers row exists). Non-member targets are rejected.
+  sealPredicate:
+    ref: AD-3
+    rule: >
+      A photo is sealed WHEN any of its WavePhotos memberships joins a wave that
+      is frozen under _isWaveFrozenV2: freezeMode='FROZEN', OR freezeMode='AUTO'
+      AND (date window passed OR (isAutoWave AND deactivatedAt + 1 month passed)).
+      Sealed photos block delete, comment-post, and comment-delete for declared
+      clients. Membership adds/removes on UNfrozen waves remain allowed (REQ-24).
+  versionGate:
+    ref: AD-1
+    declaration: clientProtocol
+    type: String (optional argument on gated mutations)
+    absent: old client — backend applies existing rules (INV-6)
+    present: new client — backend applies the new rules for that mutation
+    injection: >
+      App injects $clientProtocol via the existing gatedMutationLink document
+      rewrite (same single site that injects $deviceUUID). AppSync binds only
+      declared variables, so old clients' documents are untouched. All 20
+      branching mutations are inside GATED_MUTATION_NAMES (verified 2027-01-01
+      against the 30-name set), so the injection site covers every branch.
+      Scope: clientProtocol rides ONLY the 20 changedMutations below. The
+      newMutations get deviceUUID only, never clientProtocol — their schemas
+      declare no such argument and AppSync rejects undeclared arguments.
+    valueFormat: >
+      bundle-scoped protocol marker (a constant such as "2", bumped when the backend
+      rule set changes) — user-confirmed 2027-01-01. Deviation from the forge's
+      "appVersion" wording accepted: the marker travels with the bundle that expects
+      the new rules, so an EAS Update cannot lag the binary semver and mismatch.
+    backendRead: dispatcher getArgs extension per branching mutation; resolver branches
+  idempotency:
+    rule: >
+      Wave-membership inserts use ON CONFLICT (waveUuid, photoId) DO NOTHING;
+      report inserts use ON CONFLICT (uuid, photoId) DO NOTHING RETURNING the
+      existing row. Queue retries re-run attach steps without duplication.
+  errorContract:
+    rule: >
+      Rejections follow the existing controller throw pattern (plain error
+      strings; this epic defines no error-code contract). addPhotoToWaves
+      runs in a single transaction — all targets attach or none do.
+
+# ---------------------------------------------------------------------------
+# Schema additions (additive only — REQ-37)
+# ---------------------------------------------------------------------------
+schemaAdditions:
+  types:
+    Wave:
+      isAutoWave: "Boolean! (default false; first-class auto-wave marker — AD-2; NOT backfilled for legacy waves)"
+      deactivatedAt: "AWSDateTime (nullable; set on unpin, cleared on re-pin; NULL = pinned)"
+      lastActivityAt: "AWSDateTime (nullable; backfilled from updatedAt; bumped on wave activity — AD-9)"
+    Photo:
+      reportsCount: "Int! (default 0; pending-report count, commentsCount pattern — AD-10)"
+    AbuseReport:
+      description: "String (nullable; report reason — REQ-27/32)"
+  newTypes:
+    PickerWave:
+      fields:
+        waveUuid: "String!"
+        name: "String!"
+        isAutoWave: "Boolean!"
+        isPinnedAuto: "Boolean!"
+        geoEligible: "Boolean!"
+        geoIneligibleReason: "String (null when eligible)"
+        toggleable: "Boolean! — server-computed: true only WHEN geoEligible AND NOT isPinnedAuto (pinning disabled for the pinned auto wave and for geo-ineligible waves, the latter with geoIneligibleReason)"
+        photosCount: "Int!"
+        lastActivityAt: "AWSDateTime!"
+    AutoWaveAssignResult:
+      fields:
+        waveUuid: "String!"
+        isNewWave: "Boolean!"
+  newIndexes:
+    - table: Waves
+      index: "UNIQUE (createdBy) WHERE isAutoWave AND deactivatedAt IS NULL  -- one pinned auto wave per user (INV-3)"
+    - table: AbuseReports
+      index: "UNIQUE (uuid, photoId)  -- one report per user per photo (REQ-26)"
+
+# ---------------------------------------------------------------------------
+# New operations (new-app only; added to GATED_MUTATION_NAMES for attestation;
+# no clientProtocol needed — old clients cannot call what the old schema lacks)
+# ---------------------------------------------------------------------------
+newMutations:
+  addPhotoToWaves:
+    args: { photoId: "String!", uuid: "String!", waveUuids: "[String!]!", deviceUUID: "String" }
+    returns: "Boolean!"
+    ref: [AD-5, REQ-01, REQ-04, REQ-18, REQ-21, REQ-24]
+    semantics:
+      - Adds the photo to every listed wave; NEVER removes an existing membership (add semantics, unlike addPhotoToWave's MOVE).
+      - Atomic: all targets or none. Rejects WHEN any target is a non-member (INV-1), frozen (REQ-18), geo-out-of-bounds (REQ-21), or wave-banned.
+      - Rejects isAutoWave targets for declared clients (AD-12) — auto waves receive photos only via assignPhotoToAutoWave.
+      - Idempotent (ON CONFLICT DO NOTHING); bumps lastActivityAt on each target wave (AD-9).
+  assignPhotoToAutoWave:
+    args: { photoId: "String!", uuid: "String!", groupingLevel: "String (nullable; client sends the user's auto-group setting, default CITY — user-confirmed 2027-01-01)", deviceUUID: "String" }
+    returns: "AutoWaveAssignResult!"
+    ref: [AD-2, AD-6, REQ-02, REQ-10, REQ-11, REQ-12, REQ-13, INV-2, INV-3]
+    semantics:
+      - Resolves the user's pinned auto wave for the photo's location+season (anchor-string match + DISTANCE_THRESHOLDS_KM fallback; season via getSeasonKey on the photo's createdAt).
+      - Unpins the previous pinned auto wave (deactivatedAt=now) WHEN the capture location is outside its bounds or the season changed (REQ-11).
+      - Re-pins an unpinned, unfrozen matching auto wave (deactivatedAt=NULL) WHEN the user returns in bounds before freeze (REQ-13).
+      - Creates a new isAutoWave wave (owner=user, open=false, freezeMode=AUTO, splashDate=photoDate, freezeDate=far-future sentinel) WHEN no matching unfrozen auto wave exists (REQ-02); sets lastActivityAt on create and bumps it on the attach (AD-9 — the picker's lastActivityAt is non-null).
+      - Attaches the photo idempotently; rejects frozen (deactivatedAt+1mo passed) auto waves — frozen is dead.
+  cloneWave:
+    args: { waveUuid: "String!", uuid: "String!", deviceUUID: "String" }
+    returns: "Wave!"
+    ref: [AD-13, REQ-15, REQ-16, REQ-17]
+    semantics:
+      - Owner of the source only; works whether the source is frozen or not.
+      - Creates a non-auto wave owned by the caller: same Photo rows (shared identity, no copies), WavePhotos membership snapshotted at clone time, inherits location/radius/groupingLevel/anchors, open=false, name "<source> (clone)".
+      - Source freeze seals the shared photos everywhere (AD-3) while the clone stays curatable (REQ-16/24).
+      - Cloning a non-auto owned wave is allowed (user-confirmed 2027-01-01).
+
+newQueries:
+  listPickerWaves:
+    args: { uuid: "String!", lat: "Float!", lon: "Float!" }
+    returns: "[PickerWave!]!"
+    ref: [AD-8, REQ-05, REQ-06, REQ-07, REQ-33]
+    semantics:
+      - Unfrozen waves only (REQ-06); ordered by lastActivityAt DESC (REQ-33).
+      - Pinned auto wave first, isPinnedAuto=true, non-toggleable (REQ-06); unpinned auto waves hidden (REQ-07).
+      - geoEligible computed server-side at (lat, lon): radius check for geo-bounded waves, anchor+threshold for auto waves; geoIneligibleReason is a concrete string (REQ-07).
+      - Photo strips lazy-load via the existing fetchWavePhotos (no photos in this response).
+
+changedQueries:
+  listWaves:
+    ordering: "lastActivityAt DESC, waveUuid ASC — for all clients (user-confirmed 2027-01-01); backfill preserves initial ordering"
+    filtering: "none added — returns all waves regardless of pin/freeze state (REQ-34, management screen)"
+    ref: [AD-9, REQ-33, REQ-34]
+    note: "ordering is not in INV-6's protected-operations list — a benign refinement"
+  listWaveAbuseReports:
+    filtering: "excludes status='informational' for ALL clients (REQ-32: informational reports are shown to no user); pending/dismissed listing unchanged"
+    ref: [AD-11, REQ-32, INV-7]
+    note: "applies to old clients too — hiding informational records removes nothing and changes no pending/dismissed row any user sees"
+
+# ---------------------------------------------------------------------------
+# Changed operations (version-gated; optional clientProtocol argument added)
+# Old clients' documents declare no clientProtocol -> absent -> legacy rules.
+# ---------------------------------------------------------------------------
+changedMutations:
+  createPhoto:
+    addsArgs: { clientProtocol: "String" }
+    ref: [AD-1, AD-10, REQ-29, REQ-30, INV-6]
+    oldClient: "legacy ban — COUNT(all AbuseReports vs user's photos, all time) > 3 rejects"
+    newClient: "COUNT(pending reports vs user's photos, createdAt >= now - 10 days) > 3 rejects; never stored; lifts as reports age out"
+  deletePhoto:
+    addsArgs: { clientProtocol: "String" }
+    ref: [AD-1, AD-4, AD-14, REQ-4, REQ-23, REQ-25, INV-4, INV-6]
+    oldClient: "legacy frozen check with owner exemption unchanged; the photosCount fix applies to ALL clients (AD-14 — a correctness fix, not version-gated)"
+    newClient: "rejects WHEN photo is sealed (any frozen membership); count update fixed across ALL memberships (all clients get the count fix — AD-14); creator check IN SCOPE — declared clients require actor = photo creator, user-confirmed 2027-01-01; old clients unchanged"
+  createComment:
+    addsArgs: { clientProtocol: "String" }
+    ref: [AD-1, AD-3, AD-4, REQ-4, INV-4]
+    oldClient: "_isPhotoInFrozenWaveForUser (owner/facilitator exemption) — unchanged"
+    newClient: "rejects WHEN photo is sealed (V2, no exemption)"
+  deleteComment:
+    addsArgs: { clientProtocol: "String" }
+    ref: [AD-1, AD-3, AD-4, REQ-4, INV-4]
+    oldClient: "_isPhotoInFrozenWave — unchanged"
+    newClient: "rejects WHEN photo is sealed (V2, all memberships)"
+  removePhotoFromWave:
+    addsArgs: { clientProtocol: "String" }
+    ref: [AD-1, AD-4, AD-12, REQ-18, REQ-19, REQ-24, INV-8]
+    oldClient: "owner may remove from frozen (exemption) — unchanged"
+    newClient: "rejects WHEN target wave is isAutoWave (AD-12, INV-8 — even the photo's creator on a pinned, unfrozen auto wave); rejects removal from a V2-frozen wave for every role; unfreeze rescue instead (owner unfreezes non-auto wave, members remove, re-freeze — REQ-19); sealed photos remain removable from unfrozen waves (REQ-24)"
+  reportWavePhoto:
+    addsArgs: { clientProtocol: "String", description: "String (nullable)" }
+    ref: [AD-1, AD-10, REQ-26, REQ-27, REQ-32, INV-7]
+    oldClient: "no app-level dedupe, no reason required — but the DB-level unique constraint cannot exempt old clients: a second report on the same photo errors instead of inserting a duplicate (accepted degradation; the first report is preserved — INV-7 safe)"
+    newClient: "description required non-empty (REQ-27); idempotent dedupe per (uuid, photoId); WHEN photo sealed at insert -> status='informational' (REQ-32)"
+  createAbuseReport:
+    addsArgs: { clientProtocol: "String", description: "String (nullable)" }
+    ref: [AD-1, AD-10, REQ-26, REQ-27, REQ-32, INV-7]
+    oldClient: "no app-level dedupe — same DB-level constraint as reportWavePhoto: a second report on the same photo errors (accepted degradation)"
+    newClient: "no reason required (global feed, REQ-27); idempotent dedupe; WHEN photo sealed -> status='informational'"
+  dismissWaveReport:
+    addsArgs: { clientProtocol: "String" }
+    ref: [AD-1, AD-11, AD-3, REQ-31, INV-7]
+    oldClient: "facilitator+ gate, unfrozen wave — unchanged (forge keeps facilitator gate during transition); legacy gate is date-window-only"
+    newClient: "owner-only gate; freeze gate upgraded to V2 (rejects freezeMode='FROZEN' waves too, closing the legacy date-window gap — AD-3); informational reports are not user-visible and cannot be dismissed; dismissal sets status='dismissed' and never deletes (INV-7)"
+  banUserFromWave:
+    addsArgs: { clientProtocol: "String" }
+    ref: [AD-1, AD-11, AD-3, AD-12, REQ-22]
+    oldClient: "facilitator+ gate — unchanged; legacy gate is date-window-only"
+    newClient: "owner-only gate; freeze gate upgraded to V2 for declared clients (AD-3). Auto-wave case moot: auto waves hold only their owner (INV-8) and a ban requires a non-owner target — the AD-12 auto-wave guard never has a target to fire on. UX companion (final) keeps the ban action — moderation is Dismiss / Remove from wave / Ban from wave, owner-only"
+  updateWave:
+    addsArgs: { clientProtocol: "String" }
+    ref: [AD-1, AD-12, AD-16, REQ-14, REQ-17, REQ-19, REQ-20]
+    oldClient: "owner-only updates, any wave — unchanged"
+    newClient: "rejects updates to isAutoWave waves (REQ-14); auto waves can never be unfrozen (REQ-19); WHEN the target is a frozen non-auto wave, accepts only the unfreeze transition — field edits (incl. the REQ-20 geo toggle) wait for the REQ-19 rescue window, which closes on re-freeze (AD-16); geo toggle stays owner-only (REQ-20)"
+  deleteWave:
+    addsArgs: { clientProtocol: "String" }
+    ref: [AD-1, AD-12, REQ-14]
+    oldClient: "unchanged"
+    newClient: "rejects deletion of isAutoWave waves"
+  mergeWaves:
+    addsArgs: { clientProtocol: "String" }
+    ref: [AD-1, AD-12, REQ-14]
+    oldClient: "unchanged"
+    newClient: "rejects isAutoWave waves as merge target or source"
+  addPhotoToWave:
+    addsArgs: { clientProtocol: "String" }
+    ref: [AD-5, INV-2, INV-6]
+    oldClient: "MOVE semantics unchanged (INV-6)"
+    newClient: "REJECTED — declared clients must use addPhotoToWaves (guard protects multi-membership invariants)"
+  joinOpenWave:
+    addsArgs: { clientProtocol: "String" }
+    ref: [AD-12, AD-16, INV-8]
+    oldClient: "unchanged — existing join rules"
+    newClient: "reject WHEN target wave is isAutoWave (AD-12, INV-8: auto waves hold only their owner) OR frozen under V2 (AD-16, REQ-18)"
+  joinWaveByInvite:
+    addsArgs: { clientProtocol: "String" }
+    ref: [AD-12, AD-16, INV-8]
+    oldClient: "unchanged — existing join rules"
+    newClient: "reject WHEN target wave is isAutoWave (AD-12, INV-8) OR frozen under V2 (AD-16, REQ-18)"
+  createWaveInvite:
+    addsArgs: { clientProtocol: "String" }
+    ref: [AD-12, AD-16]
+    oldClient: "unchanged — existing invite rules"
+    newClient: "reject WHEN target wave is isAutoWave (AD-12) OR frozen under V2 (AD-16)"
+  revokeWaveInvite:
+    addsArgs: { clientProtocol: "String" }
+    ref: [AD-12, AD-16]
+    oldClient: "unchanged — existing invite rules"
+    newClient: "reject WHEN target wave is isAutoWave (AD-12) OR frozen under V2 (AD-16)"
+  assignFacilitator:
+    addsArgs: { clientProtocol: "String" }
+    ref: [AD-12, AD-15]
+    oldClient: "unchanged — owner gate, facilitator+ target rules"
+    newClient: "reject WHEN target wave is isAutoWave (AD-12); the new app does not surface facilitator assignment (two-role model, AD-15); DB keeps the facilitator value until Phase 2 remap"
+  removeFacilitator:
+    addsArgs: { clientProtocol: "String" }
+    ref: [AD-12, AD-15]
+    oldClient: "unchanged — owner gate"
+    newClient: "reject WHEN target wave is isAutoWave (AD-12); the new app does not surface facilitator removal (AD-15)"
+  removeUserFromWave:
+    addsArgs: { clientProtocol: "String" }
+    ref: [AD-12, AD-15, AD-16, AD-3]
+    oldClient: "unchanged — role rules + date-frozen gate (legacy _assertNotDateFrozen misses freezeMode='FROZEN')"
+    newClient: "reject WHEN target wave is isAutoWave (AD-12) OR frozen under V2 (AD-16) — the V2 predicate closes the legacy FROZEN-mode gap on this path"
+
+# ---------------------------------------------------------------------------
+# Unchanged operations called by the new app (no clientProtocol branch)
+# ---------------------------------------------------------------------------
+unchanged:
+  - autoGroupPhotosIntoWaves  # legacy batch survives (REQ-03); build extends its find-or-create freeze filter to skip V2-frozen auto waves AND bumps/sets lastActivityAt on attach and create (AD-9, REQ-33)
+  - friend P2P (createFriendship / acceptFriendshipRequest / deleteFriendship)  # untouched (INV-6)
+
+# ---------------------------------------------------------------------------
+# Abuse model (AD-10/AD-11)
+# ---------------------------------------------------------------------------
+abuseModel:
+  statusValues: [pending, dismissed, informational]
+  statusWidening: "AbuseReports.status STRING(12) -> STRING(16) (to hold 'informational')"
+  informational:
+    setWhen: "photo is sealed (AD-3) at report insert time — permanent (user-confirmed 2027-01-01)"
+    effect: "recorded with reason; hidden from listWaveAbuseReports; counted in neither public count nor ban; admin-visible at DB level (REQ-32)"
+  dedupe:
+    key: "(uuid, photoId)"
+    migration: "existing duplicates archived to AbuseReports_archive (earliest kept live) — INV-7 safe (user-confirmed 2027-01-01)"
+  publicCount:
+    field: "Photo.reportsCount"
+    counts: "pending reports only (dismissed excluded, informational never counted — user-confirmed 2027-01-01)"
+    maintenance: "recount helper on insert/dismiss (commentsCount pattern)"
+  postingBan:
+    rule: "COUNT(pending reports vs user's photos, last 10 days) > 3 rejects createPhoto (declared clients)"
+    neverStored: true   # REQ-30 — computed from the rolling window; lifts as reports age out
+    oldClients: "legacy all-time count (all statuses) — INV-6 status quo"
+
+# ---------------------------------------------------------------------------
+# Migration sequence (Phase 1 — additive; ships with backend before any new app)
+# ---------------------------------------------------------------------------
+migrationSequence:
+  - "1. Waves: add isAutoWave BOOLEAN NOT NULL DEFAULT false, deactivatedAt TIMESTAMP NULL, lastActivityAt TIMESTAMP NULL"
+  - "2. Waves: backfill lastActivityAt = updatedAt"
+  - "3. Waves: partial unique index (createdBy) WHERE isAutoWave AND deactivatedAt IS NULL"
+  - "4. AbuseReports: add description TEXT NULL; widen status STRING(12)->STRING(16)"
+  - "5. AbuseReports: dedupe — keep earliest per (uuid, photoId) live, archive rest (ONLY irreversible step)"
+  - "6. AbuseReports: unique index (uuid, photoId)"
+  - "7. Photos: add reportsCount INT NOT NULL DEFAULT 0; backfill pending-report counts"
+  - "8. GraphQL schema: additive fields + optional clientProtocol/description args + new mutations/query"
+  - "9. Resolver dispatch: getArgs extensions for branching mutations; register new handlers"
+phase2Deferred:
+  - "facilitator->participant remap + code-reference removal"
+  - "freeze-exemption removal (all clients)"
+  - "legacy auto-wave marker backfill + legacy freeze-semantics migration"
+  - "retirement of clientProtocol-absent legacy branches"
+  - "AbuseReports_archive disposition"
+
+# ---------------------------------------------------------------------------
+# Rollout
+# ---------------------------------------------------------------------------
+rollout:
+  - "backend deploys Phase 1 — all new rules dormant (absent clientProtocol = legacy; INV-6)"
+  - "new app ships: picker + new mutations + clientProtocol injection + GATED_MUTATION_NAMES update"
+  - "store rollout completes -> Phase 2 cleanup becomes verifiable"

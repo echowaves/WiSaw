@@ -1,0 +1,1175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Interactive projection of the Multi-Wave Capture epic technical design (arch-epic) and its machine-readable contract.">
+<title>Multi-Wave Capture — Epic Technical Design</title>
+<style>
+  :root{
+    --bg:#f2f7f8; --surface:#ffffff; --surface2:#e9f1f2; --ink:#103038; --muted:#4a6670;
+    --line:#d3e2e4; --accent:#0e7490; --accent-soft:#e0f2f4; --warn:#b45309; --warn-bg:#fdf3e7;
+    --ok:#15803d; --header-bg:rgba(255,255,255,.93); --shadow:0 1px 3px rgba(16,48,56,.06);
+    color-scheme:light;
+  }
+  html.dark{
+    --bg:#0b1620; --surface:#12222e; --surface2:#183040; --ink:#d8e8ea; --muted:#8fa8b0;
+    --line:#24404f; --accent:#4fb6c9; --accent-soft:#123844; --warn:#e8a45c; --warn-bg:#2e2417;
+    --ok:#6fce9a; --header-bg:rgba(11,22,32,.93); --shadow:0 1px 3px rgba(0,0,0,.35);
+    color-scheme:dark;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth; scroll-padding-top:72px}
+  body{margin:0; background:var(--bg); color:var(--ink);
+    font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;}
+  .wrap{max-width:1100px; margin:0 auto; padding:0 20px}
+  a{color:var(--accent)}
+  code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+    font-size:.9em; background:var(--surface2); padding:1px 5px; border-radius:6px; overflow-wrap:anywhere}
+  h1,h2,h3{line-height:1.25}
+  section{padding:30px 0 6px}
+  .kicker{font-size:11px; letter-spacing:.14em; text-transform:uppercase; color:var(--accent); font-weight:700; margin:0 0 4px}
+  h2{font-size:clamp(20px,3.4vw,26px); margin:0 0 6px}
+  .lede{color:var(--muted); max-width:70ch; margin:0 0 16px; font-size:14px}
+  .card{background:var(--surface); border:1px solid var(--line); border-radius:14px; padding:16px 18px; box-shadow:var(--shadow)}
+  .card h3{margin:0 0 8px; font-size:15px}
+  .grid2{display:grid; grid-template-columns:1fr 1fr; gap:14px}
+  .grid3{display:grid; grid-template-columns:repeat(3,1fr); gap:14px}
+  @media (max-width:820px){.grid2,.grid3{grid-template-columns:1fr}}
+  ul.tight{margin:6px 0; padding-left:20px}
+  ul.tight li{margin:4px 0; font-size:13.5px}
+  .chip{display:inline-block; font-size:11px; padding:2px 8px; border-radius:999px;
+    border:1px solid var(--line); color:var(--muted); background:var(--surface2); text-decoration:none; white-space:nowrap; margin:1px 2px 1px 0}
+  a.chip.ad{color:var(--accent); border-color:var(--accent)}
+  a.chip.ad:hover{background:var(--accent-soft)}
+  .chip.confirm{color:var(--ok); border-color:var(--ok)}
+  .chip.warnchip{color:var(--warn); border-color:var(--warn)}
+  .chip.kind{font-weight:700; letter-spacing:.04em}
+  .note{border-left:4px solid var(--warn); background:var(--warn-bg); padding:10px 14px; border-radius:8px; font-size:13.5px; margin:12px 0}
+  .note.info{border-left-color:var(--accent); background:var(--accent-soft)}
+  .note b.tag{display:block; font-size:10.5px; text-transform:uppercase; letter-spacing:.08em; margin-bottom:3px}
+  header.top{position:sticky; top:0; z-index:50; background:var(--header-bg); border-bottom:1px solid var(--line); backdrop-filter:blur(6px)}
+  .top-inner{display:flex; align-items:center; gap:10px; max-width:1100px; margin:0 auto; padding:8px 20px}
+  .brand{font-weight:700; white-space:nowrap; font-size:14px; display:flex; align-items:center; gap:7px}
+  .brand svg{flex:none}
+  nav#nav{display:flex; gap:2px; overflow-x:auto; flex:1; scrollbar-width:thin; padding:2px 0}
+  nav#nav a{padding:6px 10px; border-radius:8px; text-decoration:none; color:var(--muted); font-size:13px; white-space:nowrap}
+  nav#nav a:hover{color:var(--ink)}
+  nav#nav a.active{color:var(--accent); background:var(--accent-soft); font-weight:600}
+  #themeToggle{border:1px solid var(--line); background:var(--surface); color:var(--ink); border-radius:9px;
+    padding:6px 10px; cursor:pointer; font-size:13px; white-space:nowrap}
+  a:focus-visible,button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--accent); outline-offset:2px}
+  .hero{padding:42px 0 10px}
+  .hero h1{font-size:clamp(26px,5vw,40px); margin:6px 0 10px}
+  .meta-row{display:flex; flex-wrap:wrap; gap:8px; margin-bottom:18px}
+  .stats{display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:10px; margin:14px 0 18px}
+  .stat{background:var(--surface); border:1px solid var(--line); border-radius:12px; padding:10px 14px}
+  .stat b{display:block; font-size:22px; color:var(--accent)}
+  .stat span{font-size:11.5px; color:var(--muted)}
+  .aud{font-size:13px}
+  .aud b{display:block; margin-bottom:4px}
+  .divider{margin:26px 0 0; color:var(--line); line-height:0}
+  .divider svg{width:100%; height:24px; display:block}
+  .tbl-wrap{margin:12px 0}
+  table.tbl{width:100%; border-collapse:collapse; font-size:13.5px}
+  .tbl th{text-align:left; font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted);
+    padding:8px 10px; border-bottom:2px solid var(--line)}
+  .tbl td{padding:10px; border-bottom:1px solid var(--line); vertical-align:top}
+  .tbl tbody tr:last-child td{border-bottom:none}
+  .tbl td.op{font-weight:600; white-space:normal}
+  @media (max-width:720px){
+    .tbl thead{display:none}
+    .tbl,.tbl tbody,.tbl tr,.tbl td{display:block; width:100%}
+    .tbl tr{border:1px solid var(--line); border-radius:12px; margin-bottom:10px; background:var(--surface); padding:4px 0}
+    .tbl td{border:none; padding:6px 12px}
+    .tbl td::before{content:attr(data-label); display:block; font-size:10px; text-transform:uppercase;
+      letter-spacing:.06em; color:var(--muted); margin-bottom:2px; font-weight:700}
+  }
+  .filters{display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:12px 0 4px}
+  .fchip{border:1px solid var(--line); background:var(--surface); color:var(--muted); border-radius:999px;
+    padding:4px 12px; font-size:12.5px; cursor:pointer}
+  .fchip:hover{color:var(--ink)}
+  .fchip.active{background:var(--accent); border-color:var(--accent); color:#fff}
+  #mutSearch{flex:1 1 180px; min-width:160px; padding:7px 12px; border-radius:10px; border:1px solid var(--line);
+    background:var(--surface); color:var(--ink); font-size:13.5px}
+  .count{font-size:12px; color:var(--muted); margin:2px 0 8px}
+  .steps{display:flex; flex-wrap:wrap; gap:8px; margin:14px 0}
+  .step{width:40px; height:40px; border-radius:50%; border:1.5px solid var(--line); background:var(--surface);
+    color:var(--ink); font-weight:700; font-size:14px; cursor:pointer}
+  .step:hover{border-color:var(--accent)}
+  .step.active{background:var(--accent); border-color:var(--accent); color:#fff}
+  .step.irrev{border-color:var(--warn); color:var(--warn)}
+  .step.irrev.active{background:var(--warn); border-color:var(--warn); color:#fff}
+  .step-panel{display:none}
+  .step-panel.active{display:block}
+  .rollback{font-size:13px; color:var(--muted); margin-top:6px}
+  .rollback b{color:var(--ink)}
+  .fstep{background:var(--surface); border:1px solid var(--line); border-radius:12px; padding:10px 14px; font-size:13.5px}
+  .fstep b{color:var(--accent)}
+  .farrow{text-align:center; color:var(--accent); font-size:16px; line-height:1.4; user-select:none}
+  .branch{display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-top:8px}
+  @media (max-width:720px){.branch{grid-template-columns:1fr}}
+  .branch .card{padding:12px 14px; font-size:13px}
+  .diagram{width:100%; max-width:420px; margin:8px auto; display:block; color:var(--ink)}
+  .diagram .node{fill:var(--surface2); stroke:var(--accent); stroke-width:1.6}
+  .diagram .node-dead{fill:var(--surface); stroke:var(--warn); stroke-width:1.6; stroke-dasharray:5 3}
+  .diagram .edge{stroke:var(--muted); stroke-width:1.6; fill:none}
+  .diagram .edge-accent{stroke:var(--accent); stroke-width:1.8; fill:none}
+  .diagram .arrowhead{fill:var(--muted)}
+  .diagram .arrowhead-accent{fill:var(--accent)}
+  .diagram text{fill:var(--ink); font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+  .diagram .t-title{font-size:15px; font-weight:700}
+  .diagram .t-sub{font-size:10.5px; fill:var(--muted)}
+  .diagram .t-tag{font-size:10.5px; fill:var(--accent); font-weight:700}
+  .diagram .t-tag-warn{fill:var(--warn)}
+  .legend{font-size:13px}
+  .legend li{margin:5px 0}
+  details.ad{border:1px solid var(--line); border-radius:12px; background:var(--surface); margin-bottom:10px; box-shadow:var(--shadow)}
+  details.ad summary{list-style:none; display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:12px 16px; cursor:pointer}
+  details.ad summary::-webkit-details-marker{display:none}
+  details.ad summary::after{content:"▸"; color:var(--muted); margin-left:auto; font-size:13px}
+  details.ad[open] summary::after{transform:rotate(90deg)}
+  .ad-id{font-weight:800; color:var(--accent); font-size:13.5px; white-space:nowrap}
+  .ad-title{font-weight:600; flex:1 1 240px; font-size:14px}
+  .ad-body{padding:2px 16px 14px; border-top:1px dashed var(--line)}
+  .ad-field{margin-top:10px}
+  .ad-field .lbl{font-size:10.5px; text-transform:uppercase; letter-spacing:.08em; font-weight:800; display:block; margin-bottom:2px}
+  .lbl.binds{color:var(--muted)} .lbl.prevents{color:var(--warn)} .lbl.rule{color:var(--accent)} .lbl.why{color:var(--ok)}
+  .ad-body p{margin:4px 0; font-size:13.5px}
+  .verified{margin-top:10px; font-size:12px; color:var(--muted)}
+  .ad-tools{display:flex; gap:8px; margin:0 0 12px}
+  .ad-tools button{border:1px solid var(--line); background:var(--surface); color:var(--ink); border-radius:9px; padding:5px 12px; font-size:12.5px; cursor:pointer}
+  .ad-tools button:hover{border-color:var(--accent); color:var(--accent)}
+  .rulecard{border-left:4px solid var(--accent)}
+  .rulecard h3{font-size:13.5px}
+  .rulecard p{font-size:13px; margin:4px 0}
+  .oq{border-left:4px solid var(--ok)}
+  .oq.open{border-left-color:var(--warn)}
+  footer{margin:40px 0 30px; color:var(--muted); font-size:12.5px; border-top:1px solid var(--line); padding-top:16px}
+  @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="wavesym" viewBox="0 0 1200 40" preserveAspectRatio="none">
+      <path d="M0,24 C100,40 200,4 300,18 C400,32 500,6 600,20 C700,34 800,8 900,20 C1000,32 1100,10 1200,22"
+        fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
+      <path d="M0,34 C120,46 240,18 360,28 C480,38 600,16 720,28 C840,40 960,20 1200,32"
+        fill="none" stroke="currentColor" stroke-width="1.4" opacity=".55" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="minwave" viewBox="0 0 28 14">
+      <path d="M1,9 C5,3 9,3 13,8 C17,13 21,13 27,5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+    </symbol>
+  </defs>
+</svg>
+
+<header class="top">
+  <div class="top-inner">
+    <div class="brand">
+      <svg width="22" height="12" viewBox="0 0 28 14" aria-hidden="true" style="color:var(--accent)"><use href="#minwave"/></svg>
+      WiSaw · Multi-Wave Capture
+    </div>
+    <nav id="nav" aria-label="Sections">
+      <a href="#context">Context</a>
+      <a href="#grounding">Grounding</a>
+      <a href="#contracts">Contracts</a>
+      <a href="#migrations">Migrations</a>
+      <a href="#flows">Flows</a>
+      <a href="#ai">AI bounds</a>
+      <a href="#decisions">Decisions</a>
+      <a href="#stack">Stack &amp; deferred</a>
+      <a href="#open">Open questions</a>
+    </nav>
+    <button id="themeToggle" type="button" aria-label="Toggle dark mode">Dark mode</button>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="hero" id="top">
+    <p class="kicker">Epic technical design · shared contract layer</p>
+    <h1>Multi-Wave Capture — Epic Technical Design</h1>
+    <div class="meta-row">
+      <span class="chip confirm">status: final</span>
+      <span class="chip">updated 2027-01-01</span>
+      <span class="chip">standalone epic — no parent spine or PRD</span>
+      <span class="chip">driving ticket: <code>epic-multi-wave-capture</code> · refined · risk: high</span>
+      <span class="chip">companion: <code>contract.yaml</code> (canonical machine-readable contract)</span>
+    </div>
+    <p class="lede">Story seams, schema and migrations, state flows, and the architecture decisions (AD-n) that two builders
+      must agree on before slicing stories. Per-story file and task lists are deliberately excluded — the dev agent plans those
+      against the code at build time. This page is a reading projection of the arch doc plus its contract; every fact traces to them.</p>
+
+    <div class="stats" role="list" aria-label="Epic at a glance">
+      <div class="stat" role="listitem"><b>16</b><span>architecture decisions (AD-1…AD-16)</span></div>
+      <div class="stat" role="listitem"><b>4</b><span>new operations (new-app only)</span></div>
+      <div class="stat" role="listitem"><b>20</b><span>version-gated changed mutations</span></div>
+      <div class="stat" role="listitem"><b>2</b><span>changed queries</span></div>
+      <div class="stat" role="listitem"><b>9</b><span>additive migration steps (Phase 1)</span></div>
+      <div class="stat" role="listitem"><b>3</b><span>verification gates before deploy</span></div>
+      <div class="stat" role="listitem"><b>1</b><span>open question (OQ5, non-blocking)</span></div>
+    </div>
+
+    <div class="grid3 aud">
+      <div class="card"><b>Product owner</b>Skim the decision set — 16 AD-n settled (the pivotal ones user-confirmed 2027-01-01), one non-blocking open question (epic OKRs). Rollout order and the three verification gates live under <a href="#migrations">Migrations</a>.</div>
+      <div class="card"><b>Backend builder (../WiSaw.cdk)</b>Work the <a href="#contracts">contracts</a>: operation tables, schema additions, the 9-step migration, the version-gate mechanism (AD-1), and the error/idempotency rules that bind every operation.</div>
+      <div class="card"><b>App builder (WiSaw repo)</b>The <a href="#flows">flows</a>: capture → upload pipeline, the picker contract (<code>listPickerWaves</code>), pin semantics (AD-7), the WaveDetail capture gate, and where <code>clientProtocol</code> gets injected.</div>
+    </div>
+  </section>
+
+  <div class="divider" aria-hidden="true"><svg><use href="#wavesym"/></svg></div>
+
+  <section id="context">
+    <p class="kicker">01 · context</p>
+    <h2>Context and inherited spine</h2>
+    <p class="lede">A standalone epic: the paradigm, operational boundary, and telemetry hook are stated inline because there is no parent <code>arch-spine</code> or parent PRD to inherit from.</p>
+    <div class="grid2">
+      <div class="card">
+        <h3>Altitude &amp; decision authority</h3>
+        <ul class="tight">
+          <li><b>Standalone epic altitude</b> (Decision 2027-01-01): no parent <code>arch-spine</code>, no parent PRD. AD-n identifiers start at <code>AD-1</code> — no parent spine or sibling <code>arch-epic</code> exists to continue from.</li>
+          <li>The <b>epic ticket</b> (<code>epic-multi-wave-capture</code>, <code>refined: true</code>, <code>risk: high</code>) owns 37 requirements (<code>REQ-01</code>…<code>REQ-37</code>) and 8 invariants (<code>INV-1</code>…<code>INV-8</code>).</li>
+          <li>The <b>forge record</b> (<code>status: hardened</code>) is the single decision authority and carries the code-level evidence. Where this design and the forge record differ, the difference is flagged as a decision overriding the driving ticket so the ticket can be updated.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>Terminology — pinned / unpinned</h3>
+        <ul class="tight">
+          <li>Waves use <b>pinned/unpinned</b>: the user renamed active/inactive on 2027-01-01 and the epic governs.</li>
+          <li>The forge record predates the rename and still says active/inactive.</li>
+          <li>Uploads target <b>pinned waves only</b>; functionality unchanged. This design uses pinned/unpinned throughout.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>Paradigm — a two-repo system</h3>
+        <ul class="tight">
+          <li><b>WiSaw</b> (this repo) — Expo SDK 58 / React Native / Expo Router / Jotai / Apollo GraphQL client. Screens in <code>src/screens/&lt;Name&gt;/index.js</code>; GraphQL queries are inline <code>gql</code> literals in <code>src/screens/*/reducer.js</code>; theme tokens in <code>src/theme/sharedStyles.js</code>.</li>
+          <li><b>WiSaw.cdk</b> (<code>../WiSaw.cdk</code>) — AWS backend: Lambda controllers under <code>lambda-fns/controllers/</code>, GraphQL schema at <code>graphql/schema.graphql</code>, Postgres via <code>psql.ts</code>, Sequelize migrations under <code>migrations/</code>. AppSync dispatches every resolver through a single Lambda entrypoint (<code>lambda-fns/index.ts</code>).</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>Operational boundary, telemetry, inherited sibling</h3>
+        <ul class="tight">
+          <li><b>Boundary:</b> backend changes land in <code>../WiSaw.cdk</code> on a <code>feat/&lt;slug&gt;</code> branch with its plan in <code>../WiSaw.cdk/_bmad-output/</code>; app changes land in this repo on a <code>feat/&lt;slug&gt;</code> branch. This epic spans both repos; every backend item is a WiSaw.cdk deliverable.</li>
+          <li><b>Telemetry hook:</b> the dispatcher wraps every resolver in <code>traceWrap('handler', …, { fieldName })</code>. New mutations and the version-gate branch inherit this hook — no new telemetry infrastructure. The existing per-mutation attestation gate (<code>assertMutationAttested</code>, reading <code>event.arguments.deviceUUID</code> before the resolver runs) is the structural model the version declaration follows.</li>
+          <li><b>Inherited sibling:</b> the UX companion (final) fixes the screen surfaces this design feeds — the picker trigger beside the capture button in <code>PhotosListFooter</code> on both capture-capable screens, the shared <code>WaveCard</code>/<code>WavePhotoStrip</code> list pattern, and the delete-vs-remove and abuse-report surfaces. Its open UX questions are cross-referenced in <a href="#open">Open questions</a> where they change a backend contract.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <div class="divider" aria-hidden="true"><svg><use href="#wavesym"/></svg></div>
+
+  <section id="grounding">
+    <p class="kicker">02 · grounding</p>
+    <h2>Codebase grounding</h2>
+    <p class="lede">Every seam below was read in the live repos on 2027-01-01. These are the facts the design builds on; nothing here is asserted from memory.</p>
+    <div class="grid2">
+      <div class="card">
+        <h3>Backend — WiSaw.cdk</h3>
+        <ul class="tight">
+          <li><b>Schema</b> (<code>graphql/schema.graphql</code>, 696 lines): <code>Wave</code> carries <code>waveUuid, name, description, createdBy, freezeMode (AUTO|FROZEN|UNFROZEN), location, radius, groupingLevel, anchorLocality/District/Region/Country, photos, photosCount, open, splashDate, freezeDate, isFrozen, myRole, joinUrl, createdAt, updatedAt</code> — <b>no auto-wave marker, no <code>deactivatedAt</code>, no <code>lastActivityAt</code></b>. <code>Photo</code> carries <code>commentsCount, watchersCount, active, lastComment, locality/district/region/country</code> — <b>no <code>reportsCount</code></b>. <code>AbuseReport</code> exposes <code>id, photoId, uuid, createdAt, updatedAt</code> — <b>no <code>description</code></b>; the DB table additionally holds <code>waveUuid</code> (null = global feed), <code>status</code> (default <code>pending</code>), <code>reviewedBy, reviewedAt</code>. <code>Comment</code> is photo-level (<code>photoId</code>), soft-deleted via <code>active=false</code>.</li>
+          <li><b>Wave tables:</b> <code>Waves(waveUuid PK, name, description, createdBy, createdAt, updatedAt, location, radius, groupingLevel, anchor*, open, splashDate, freezeDate, freezeMode, photosCount)</code>. <code>WavePhotos</code> has composite PK <code>(waveUuid, photoId)</code> — <b>multi-membership is already structurally possible</b>; one-wave-per-photo is enforced only at the application layer. <code>WaveUsers</code> has composite PK <code>(waveUuid, uuid)</code> and <code>role STRING(12) DEFAULT 'contributor'</code>; the ladder in <code>_assertWaveRole.ts</code> is <code>contributor:1, facilitator:2, owner:3</code>. <code>AbuseReports(id int PK, uuid, photoId, waveUuid, status, reviewedBy, reviewedAt)</code> — <b>no unique constraint on <code>(uuid, photoId)</code></b>.</li>
+          <li><code>photos/create.ts</code> — <code>createPhoto(photoId, uuid, lat, lon, video)</code>: reverse-geocodes to locality fields, then an <b>all-time</b> abuse check — <code>COUNT(*)</code> of <code>AbuseReports</code> joined to the user's photos; <code>&gt; 3</code> throws <code>'You are banned'</code> (idempotent if the photo row already exists). Does <b>not</b> assign the photo to any wave.</li>
+          <li><code>photos/delete.ts</code> — inline frozen-wave check <b>with an owner exemption</b> (<code>frozenCheck.rows[0].role !== 'owner'</code> → throw), soft-deletes (<code>active=false</code>), then updates <code>photosCount</code> for <b>one</b> wave only (<code>LIMIT 1</code>). <b>No creator/permission check beyond the frozen gate</b> — any user can soft-delete any unsealed photo (the forge's flagged gap; fixed for declared clients by <a class="chip ad" href="#ad-14">AD-14</a>, user confirmed 2027-01-01).</li>
+          <li><code>waves/addPhoto.ts</code> — <b>MOVE semantics</b>: membership gate (<code>_getWaveRole</code> null → reject), owner freeze exemption on the target, source-frozen check (moving out of a frozen source requires source-owner), wave-level ban check (<code>_assertNotBanned</code>), geo bounds (<code>_assertGeoBounds</code>), then <code>SELECT … LIMIT 1</code> + <code>DELETE</code> from the old wave + <code>INSERT</code> into the new one.</li>
+          <li><code>waves/removePhoto.ts</code> — owner can always remove (even from frozen); facilitator only when unfrozen; contributor only removes their own photo from an unfrozen wave.</li>
+          <li>Frozen helpers: <code>_isPhotoInFrozenWaveForUser.ts</code> — owner/facilitator exemption (used by <code>comments/create.ts</code>); <code>_isPhotoInFrozenWave.ts</code> — absolute, no exemption (used by <code>comments/delete.ts</code>).</li>
+          <li><code>reportWavePhoto</code> — membership gate, <code>INSERT … status='pending'</code>, <b>no dedupe</b>. <code>abuseReports/create.ts</code> — global-feed report (<code>photoId, uuid</code>), no wave context, no dedupe, no reason.</li>
+          <li><code>dismissWaveReport</code> — <b>facilitator+ gate</b>, wave-scoped reports only, wave must not be date-frozen, sets <code>status='dismissed'</code> + <code>reviewedBy/reviewedAt</code>. <code>listWaveAbuseReports</code> — facilitator+ gate, lists all wave reports (no status filter).</li>
+          <li><code>banUserFromWave</code> — facilitator+ gate, unfrozen wave, target must be a non-owner member; deletes the target's <code>WavePhotos</code> + membership, inserts <code>WaveBans</code>. A <b>wave-level</b> ban, distinct from the global report-based ban in <code>createPhoto</code>.</li>
+          <li><code>_updatePhotosCount.ts</code> — sets <code>photosCount</code>, <code>updatedAt = MAX(Photos.createdAt)</code>, and <b>slides <code>freezeDate = last_photo_date + 1 month</code></b> for every wave. This slide is today's legacy auto-wave freeze mechanism.</li>
+          <li><code>autoGroupPhotosIntoWaves</code> — manual per-user batch (advisory lock): find-or-create by anchor-string match + distance fallback (<code>_autoGroupGeo.ts</code>, <code>DISTANCE_THRESHOLDS_KM</code> = DISTRICT 15 / CITY 50 / REGION 300 / COUNTRY 2000), season via <code>_seasonKey.ts</code> (<code>getSeasonKey</code>); new waves <code>open=false</code>, <code>freezeMode='AUTO'</code>, <code>splashDate=photoDate</code>, <code>freezeDate=photoDate+1mo</code>, owner role. "Ungrouped" = photos with no <code>WavePhotos</code> row. <code>MAX_PHOTOS_PER_WAVE=1000</code>, <code>BATCH_LIMIT=1000</code>.</li>
+          <li><code>listWaves</code> — <code>ORDER BY "Waves"."updatedAt" DESC, waveUuid ASC</code>; up to 5 photos per wave (strip) and computed <code>isFrozen</code>. No status filtering: the management screen shows every wave regardless of pin/freeze state (<code>REQ-34</code>); Phase 1 adds no filter — only the sort key changes (<a class="chip ad" href="#ad-9">AD-9</a>).</li>
+          <li><code>waves/update.ts</code> — owner-only; can set <code>name/description/lat/lon/radius/open/splashDate/freezeDate/freezeMode/groupingLevel/anchors</code>. <code>mergeWaves</code> — owner of target <b>and</b> of every source; moves <code>WavePhotos</code>, merges <code>WaveUsers</code>, deletes sources. <b>No auto-wave exclusion.</b></li>
+          <li>Freeze helpers: <code>_isWaveFrozen.ts</code> (<code>FROZEN</code> mode, or <code>AUTO</code> mode outside the <code>splashDate..freezeDate</code> window); <code>_assertNotDateFrozen.ts</code> checks <b>only the date window</b> — it does <b>not</b> block <code>freezeMode='FROZEN'</code> waves, so <code>dismissWaveReport</code>/<code>banUserFromWave</code> today can act on a manually frozen wave (a latent inconsistency the new paths fix).</li>
+          <li><b>Dispatcher</b> (<code>lambda-fns/index.ts</code>): one AppSync entrypoint maps <code>event.info.fieldName</code> → <code>{ resolver, getArgs }</code>. The attestation gate reads <code>event.arguments?.deviceUUID</code> for gated mutations <b>before</b> the resolver runs; <code>getArgs</code> then flows a fixed argument subset to each controller. Resolvers do <b>not</b> see <code>event.arguments</code> directly — a new declaration must be added to <code>getArgs</code> for the mutations that branch on it.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>App — WiSaw</h3>
+        <ul class="tight">
+          <li><b>Version-gate injection point</b> (<code>src/utils/gatedMutationLink.js</code>): a central <code>ApolloLink</code> rewrites every gated mutation document to inject <code>$deviceUUID: String</code> + <code>deviceUUID: $deviceUUID</code> (AppSync binds only variables the operation declares — rewriting <code>operation.variables</code> alone is invisible to the server). <code>GATED_MUTATION_NAMES</code> is the 30-name gated set (36 mutations minus 6 exempt) and is the <b>only</b> app-side place to update when the gate list changes. This is the single site the client-version declaration rides.</li>
+          <li><b>Capture → upload pipeline:</b> <code>useCameraCapture.takePhoto({ cameraType, waveUuid })</code> → <code>enqueueCapture</code> → <code>queueFileForUpload({ cameraImgUrl, type, location, waveUuid })</code> stores <b>one</b> <code>waveUuid</code> on the queue item → <code>processCompleteUpload</code> (<code>src/screens/PhotosList/upload/photoUploadService.js</code>) does three-state photo detection (<code>getPhotoById</code>: ACTIVE/INACTIVE/MISSING) → <code>createPhoto</code> → S3 upload → a single <code>addPhotoToWave</code> when <code>waveUuid</code> was set. Capture entry points: <code>PhotosList</code> (global feed, no <code>waveUuid</code>) and <code>WaveDetail</code> (passes its <code>waveUuid</code>); both render <code>PhotosListFooter</code> with the capture button.</li>
+          <li><b>Pin-precedent storage</b> (<code>src/utils/groupingStorage.js</code>): AsyncStorage grouping settings (<code>@grouping:groupingLevel</code>, default <code>CITY</code>, enabled, last-trigger coords) — the established pattern for client-persisted grouping/pin state.</li>
+          <li><b>List + picker components:</b> <code>WaveCard</code> (photo strip + name + frozen snowflake + count + role badge) over <code>WavePhotoStrip</code> (paginated 80×80 thumbs, lazy <code>fetchWavePhotos</code>) is the shared list pattern (<code>REQ-35</code>): every wave list renders cards with a horizontal photo strip and one shared derived status — a class marker plus exactly one lifecycle state. The backend supplies everything the derived status needs (<code>isAutoWave</code>/<code>isPinnedAuto</code> for class; freeze state, <code>lastActivityAt</code>, <code>photosCount</code> for lifecycle); the rendering contract itself lives in the UX companion. <code>WaveSelectorModal</code> is the existing bottom-sheet wave picker (move/remove/create) — the capture picker is a new surface but inherits this idiom.</li>
+          <li><b>Report flow:</b> <code>reportWavePhoto</code> (wave-scoped) from <code>usePhotoActions</code>/<code>PhotoActionButtons</code>; <code>createAbuseReport</code> (global) from <code>Photo/reducer.js</code>. <code>PhotoSelectionMode</code> adds photos via <code>addPhotoToWave</code> per photo (MOVE semantics — the new app must switch these to an add-semantics mutation).</li>
+          <li><b>App version:</b> <code>package.json</code> <code>version: 7.7.2</code>, <code>versionCode: 763</code>, surfaced through <code>app.config.js</code> <code>extra</code>. <b>Not</b> used as the declaration value — <a class="chip ad" href="#ad-1">AD-1</a> locks a bundle-scoped protocol marker instead (user confirmed 2027-01-01).</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <div class="divider" aria-hidden="true"><svg><use href="#wavesym"/></svg></div>
+
+  <section id="contracts">
+    <p class="kicker">03 · story seam contracts</p>
+    <h2>Story seam contracts</h2>
+    <p class="lede">This epic's stories meet at the GraphQL surface below. <code>contract.yaml</code> is the canonical machine-readable contract; the tables here are the human summary. Three kinds of change:</p>
+
+    <div class="grid3">
+      <div class="card"><h3><span class="chip kind">1</span> Additive schema</h3><p style="font-size:13.5px">New fields/columns/tables and new <b>optional</b> mutation arguments (REQ-37). AppSync binds only variables the operation declares, so old clients' documents are untouched.</p></div>
+      <div class="card"><h3><span class="chip kind">2</span> Parallel mutations</h3><p style="font-size:13.5px">New names only the new app calls; existing mutations keep today's semantics for old clients — <b>except</b> where a DB-level constraint (report dedupe, migration step 6) or an all-client correctness fix (<code>deletePhoto</code> count, <a class="chip ad" href="#ad-14">AD-14</a>) reaches every client; both are disclosed in the tables.</p></div>
+      <div class="card"><h3><span class="chip kind">3</span> Version-gated behavior</h3><p style="font-size:13.5px">Existing mutations branch on the client declaration (REQ-36, <code>INV-6</code>): absent = old client = existing rules; present = new rules.</p></div>
+    </div>
+    <div class="note info" style="margin-top:14px"><b class="tag">Cross-cutting</b>
+      Rejections follow the existing controller throw pattern (plain error strings — this epic defines no error-code contract);
+      <code>addPhotoToWaves</code> runs in a single transaction (all targets attach or none). REQ/INV definitions live in the epic ticket.</div>
+
+    <h3 style="margin-top:26px">Shared rules — bind every operation</h3>
+    <div class="grid2">
+      <div class="card rulecard"><h3>Membership gate <span class="chip">INV-1</span></h3>
+        <p>The backend adds a photo to a wave only when the acting user is a member of that wave (a <code>WaveUsers</code> row exists). Non-member targets are rejected.</p></div>
+      <div class="card rulecard"><h3>Seal predicate <span class="chip">AD-3</span></h3>
+        <p>A photo is <b>sealed</b> when any of its <code>WavePhotos</code> memberships joins a wave frozen under <code>_isWaveFrozenV2</code>: <code>freezeMode='FROZEN'</code>, or <code>freezeMode='AUTO'</code> and (date window passed, or <code>isAutoWave</code> and <code>deactivatedAt + 1 month</code> passed). Sealed photos block delete, comment-post, and comment-delete for declared clients. Membership adds/removes on <b>un</b>frozen waves remain allowed (REQ-24).</p></div>
+      <div class="card rulecard" style="grid-column:1/-1"><h3>Version gate <span class="chip">AD-1</span> — declaration: <code>clientProtocol</code> (optional <code>String</code> on gated mutations)</h3>
+        <p><b>Absent</b> → old client — backend applies existing rules (<code>INV-6</code>). <b>Present</b> → new client — backend applies the new rules for that mutation.</p>
+        <p><b>Injection:</b> the app injects <code>$clientProtocol</code> via the existing <code>gatedMutationLink</code> document rewrite (the same single site that injects <code>$deviceUUID</code>). AppSync binds only declared variables, so old clients' documents are untouched. All 20 branching mutations are inside <code>GATED_MUTATION_NAMES</code> (verified 2027-01-01 against the 30-name set), so the injection site covers every branch. <b>Scope:</b> <code>clientProtocol</code> rides ONLY the 20 changed mutations below; the new mutations get <code>deviceUUID</code> only, never <code>clientProtocol</code> — their schemas declare no such argument and AppSync rejects undeclared arguments.</p>
+        <p><b>Value format:</b> a bundle-scoped protocol marker (a constant such as <code>"2"</code>, bumped when the backend rule set changes) — user-confirmed 2027-01-01. Deviation from the forge's <code>appVersion</code> wording accepted: the marker travels with the bundle that expects the new rules, so an EAS Update cannot lag the binary semver and mismatch. <b>Backend read:</b> dispatcher <code>getArgs</code> extension per branching mutation; resolver branches.</p></div>
+      <div class="card rulecard"><h3>Idempotency</h3>
+        <p>Wave-membership inserts use <code>ON CONFLICT (waveUuid, photoId) DO NOTHING</code>; report inserts use <code>ON CONFLICT (uuid, photoId) DO NOTHING RETURNING</code> the existing row. Queue retries re-run attach steps without duplication.</p></div>
+      <div class="card rulecard"><h3>Error contract</h3>
+        <p>Rejections follow the existing controller throw pattern (plain error strings; this epic defines no error-code contract). <code>addPhotoToWaves</code> runs in a single transaction — all targets attach or none do.</p></div>
+    </div>
+
+    <h3 style="margin-top:26px">New operations — new-app only</h3>
+    <p class="lede">Added to <code>GATED_MUTATION_NAMES</code> for attestation; no <code>clientProtocol</code> needed — old clients cannot call what the old schema lacks.</p>
+
+    <div class="card" style="margin-bottom:12px">
+      <h3><code>addPhotoToWaves</code> <span class="chip kind">mutation</span> <span class="chip">→ Boolean!</span></h3>
+      <p><code>addPhotoToWaves(photoId: String!, uuid: String!, waveUuids: [String!]!, deviceUUID: String)</code></p>
+      <p style="font-size:13.5px">Add one photo to many waves (add semantics, no move). Per-target gates; idempotent.</p>
+      <ul class="tight">
+        <li>Adds the photo to every listed wave; <b>never removes</b> an existing membership (add semantics, unlike <code>addPhotoToWave</code>'s MOVE).</li>
+        <li>Atomic: all targets or none. Rejects when any target is a non-member (INV-1), frozen (REQ-18), geo-out-of-bounds (REQ-21), or wave-banned.</li>
+        <li>Rejects <code>isAutoWave</code> targets for declared clients (AD-12) — auto waves receive photos only via <code>assignPhotoToAutoWave</code>.</li>
+        <li>Idempotent (<code>ON CONFLICT DO NOTHING</code>); bumps <code>lastActivityAt</code> on each target wave (AD-9).</li>
+      </ul>
+      <span class="chip">REQ-01</span><span class="chip">REQ-04</span><span class="chip">REQ-18</span><span class="chip">REQ-21</span><span class="chip">REQ-24</span>
+      <a class="chip ad" href="#ad-5">AD-5</a>
+    </div>
+
+    <div class="card" style="margin-bottom:12px">
+      <h3><code>assignPhotoToAutoWave</code> <span class="chip kind">mutation</span> <span class="chip">→ AutoWaveAssignResult!</span></h3>
+      <p><code>assignPhotoToAutoWave(photoId: String!, uuid: String!, groupingLevel: String, deviceUUID: String)</code> — <code>groupingLevel</code> nullable; client sends the user's auto-group setting, default <code>CITY</code> (user-confirmed 2027-01-01).</p>
+      <p style="font-size:13.5px">Capture-time auto assignment: resolve/create/pin the user's auto wave for the photo's location+season, then attach.</p>
+      <ul class="tight">
+        <li>Resolves the user's pinned auto wave for the photo's location+season (anchor-string match + <code>DISTANCE_THRESHOLDS_KM</code> fallback; season via <code>getSeasonKey</code> on the photo's <code>createdAt</code>).</li>
+        <li>Unpins the previous pinned auto wave (<code>deactivatedAt=now</code>) when the capture location is outside its bounds or the season changed (REQ-11).</li>
+        <li>Re-pins an unpinned, unfrozen matching auto wave (<code>deactivatedAt=NULL</code>) when the user returns in bounds before freeze (REQ-13).</li>
+        <li>Creates a new <code>isAutoWave</code> wave (owner=user, <code>open=false</code>, <code>freezeMode=AUTO</code>, <code>splashDate=photoDate</code>, <code>freezeDate=far-future sentinel</code>) when no matching unfrozen auto wave exists (REQ-02); sets <code>lastActivityAt</code> on create and bumps it on the attach (AD-9 — the picker's <code>lastActivityAt</code> is non-null).</li>
+        <li>Attaches the photo idempotently; rejects frozen (<code>deactivatedAt+1mo</code> passed) auto waves — frozen is dead.</li>
+      </ul>
+      <span class="chip">REQ-02</span><span class="chip">REQ-10</span><span class="chip">REQ-11</span><span class="chip">REQ-12</span><span class="chip">REQ-13</span><span class="chip">INV-2</span><span class="chip">INV-3</span>
+      <a class="chip ad" href="#ad-2">AD-2</a><a class="chip ad" href="#ad-6">AD-6</a>
+    </div>
+
+    <div class="card" style="margin-bottom:12px">
+      <h3><code>cloneWave</code> <span class="chip kind">mutation</span> <span class="chip">→ Wave!</span></h3>
+      <p><code>cloneWave(waveUuid: String!, uuid: String!, deviceUUID: String)</code></p>
+      <p style="font-size:13.5px">Clone an (auto) wave into a new non-auto wave sharing the same photo rows, snapshotted at clone time.</p>
+      <ul class="tight">
+        <li>Owner of the source only; works whether the source is frozen or not.</li>
+        <li>Creates a non-auto wave owned by the caller: same <code>Photo</code> rows (shared identity, no copies), <code>WavePhotos</code> membership snapshotted at clone time, inherits <code>location/radius/groupingLevel/anchors</code>, <code>open=false</code>, name <code>"&lt;source&gt; (clone)"</code>.</li>
+        <li>Source freeze seals the shared photos everywhere (AD-3) while the clone stays curatable (REQ-16/24).</li>
+        <li>Cloning a non-auto owned wave is allowed (user-confirmed 2027-01-01).</li>
+      </ul>
+      <span class="chip">REQ-15</span><span class="chip">REQ-16</span><span class="chip">REQ-17</span>
+      <a class="chip ad" href="#ad-13">AD-13</a>
+    </div>
+
+    <div class="card" style="margin-bottom:12px">
+      <h3><code>listPickerWaves</code> <span class="chip kind">query</span> <span class="chip">→ [PickerWave!]!</span></h3>
+      <p><code>listPickerWaves(uuid: String!, lat: Float!, lon: Float!)</code></p>
+      <p style="font-size:13.5px">Picker feed: unfrozen waves, last-activity order, pinned-auto top, geo eligibility + reason.</p>
+      <ul class="tight">
+        <li>Unfrozen waves only (REQ-06); ordered by <code>lastActivityAt</code> DESC (REQ-33).</li>
+        <li>Pinned auto wave first, <code>isPinnedAuto=true</code>, non-toggleable (REQ-06); unpinned auto waves hidden (REQ-07).</li>
+        <li><code>geoEligible</code> computed server-side at <code>(lat, lon)</code>: radius check for geo-bounded waves, anchor+threshold for auto waves; <code>geoIneligibleReason</code> is a concrete string (REQ-07).</li>
+        <li>Photo strips lazy-load via the existing <code>fetchWavePhotos</code> (no photos in this response).</li>
+      </ul>
+      <span class="chip">REQ-05</span><span class="chip">REQ-06</span><span class="chip">REQ-07</span><span class="chip">REQ-33</span>
+      <a class="chip ad" href="#ad-8">AD-8</a>
+    </div>
+
+    <h3 style="margin-top:26px">Changed behavior — 20 mutations, version-gated on the declaration</h3>
+    <p class="lede">Each gains an optional <code>clientProtocol</code> argument. Filter by concern or search; the old-vs-new behavior is side-by-side in every row.</p>
+
+    <div class="filters" role="group" aria-label="Filter mutations">
+      <input id="mutSearch" type="search" placeholder="Search mutations, rules, REQ/INV…" aria-label="Search mutations">
+      <button class="fchip active" data-cat="all" type="button">All</button>
+      <button class="fchip" data-cat="seal" type="button">Seal</button>
+      <button class="fchip" data-cat="ban" type="button">Posting ban</button>
+      <button class="fchip" data-cat="abuse" type="button">Abuse &amp; moderation</button>
+      <button class="fchip" data-cat="auto" type="button">Auto-wave guard</button>
+      <button class="fchip" data-cat="member" type="button">Membership</button>
+      <button class="fchip" data-cat="join" type="button">Join · invite · members</button>
+      <button class="fchip" data-cat="roles" type="button">Roles</button>
+    </div>
+    <p class="count" id="mutCount" aria-live="polite"></p>
+
+    <div class="tbl-wrap">
+      <table class="tbl" id="mutTable">
+        <thead><tr><th>Operation</th><th>Old client (absent)</th><th>New client (present)</th><th>Refs</th></tr></thead>
+        <tbody>
+          <tr data-cats="ban" data-search="createphoto ban posting rolling 10 day pending reports req-29 req-30 inv-6 ad-1 ad-10">
+            <td class="op" data-label="Operation"><code>createPhoto</code></td>
+            <td data-label="Old client (absent)">Legacy ban — <code>COUNT(all AbuseReports vs user's photos, all time) &gt; 3</code> rejects.</td>
+            <td data-label="New client (present)"><code>COUNT(pending reports vs user's photos, createdAt ≥ now − 10 days) &gt; 3</code> rejects; never stored; lifts as reports age out.</td>
+            <td data-label="Refs"><a class="chip ad" href="#ad-1">AD-1</a><a class="chip ad" href="#ad-10">AD-10</a><span class="chip">REQ-29</span><span class="chip">REQ-30</span><span class="chip">INV-6</span></td>
+          </tr>
+          <tr data-cats="seal" data-search="deletephoto seal creator photoscount count fix all clients ad-14 req-4 req-23 req-25 inv-4 inv-6">
+            <td class="op" data-label="Operation"><code>deletePhoto</code></td>
+            <td data-label="Old client (absent)">Legacy frozen check with owner exemption unchanged; the <code>photosCount</code> fix applies to <b>ALL</b> clients (AD-14 — a correctness fix, not version-gated).</td>
+            <td data-label="New client (present)">Rejects when photo is sealed (any frozen membership); count update fixed across ALL memberships (all clients get the count fix — AD-14); creator check in scope — declared clients require actor = photo creator (user-confirmed 2027-01-01); old clients unchanged.</td>
+            <td data-label="Refs"><a class="chip ad" href="#ad-1">AD-1</a><a class="chip ad" href="#ad-4">AD-4</a><a class="chip ad" href="#ad-14">AD-14</a><span class="chip">REQ-4</span><span class="chip">REQ-23</span><span class="chip">REQ-25</span><span class="chip">INV-4</span><span class="chip">INV-6</span></td>
+          </tr>
+          <tr data-cats="seal" data-search="createcomment comment seal v2 no exemption owner facilitator req-4 inv-4 ad-1 ad-3 ad-4">
+            <td class="op" data-label="Operation"><code>createComment</code></td>
+            <td data-label="Old client (absent)"><code>_isPhotoInFrozenWaveForUser</code> (owner/facilitator exemption) — unchanged.</td>
+            <td data-label="New client (present)">Rejects when photo is sealed (V2, no exemption).</td>
+            <td data-label="Refs"><a class="chip ad" href="#ad-1">AD-1</a><a class="chip ad" href="#ad-3">AD-3</a><a class="chip ad" href="#ad-4">AD-4</a><span class="chip">REQ-4</span><span class="chip">INV-4</span></td>
+          </tr>
+          <tr data-cats="seal" data-search="deletecomment comment seal v2 all memberships req-4 inv-4 ad-1 ad-3 ad-4">
+            <td class="op" data-label="Operation"><code>deleteComment</code></td>
+            <td data-label="Old client (absent)"><code>_isPhotoInFrozenWave</code> — unchanged.</td>
+            <td data-label="New client (present)">Rejects when photo is sealed (V2, all memberships).</td>
+            <td data-label="Refs"><a class="chip ad" href="#ad-1">AD-1</a><a class="chip ad" href="#ad-3">AD-3</a><a class="chip ad" href="#ad-4">AD-4</a><span class="chip">REQ-4</span><span class="chip">INV-4</span></td>
+          </tr>
+          <tr data-cats="seal member auto" data-search="removephotfromwave remove photo frozen auto wave creator unfreeze rescue req-18 req-19 req-24 inv-8 ad-1 ad-4 ad-12">
+            <td class="op" data-label="Operation"><code>removePhotoFromWave</code></td>
+            <td data-label="Old client (absent)">Owner may remove from frozen (exemption) — unchanged.</td>
+            <td data-label="New client (present)">Rejects when target wave is <code>isAutoWave</code> (AD-12, INV-8 — even the photo's creator on a pinned, unfrozen auto wave); rejects removal from a V2-frozen wave for every role; unfreeze rescue instead (owner unfreezes non-auto wave, members remove, re-freeze — REQ-19); sealed photos remain removable from unfrozen waves (REQ-24).</td>
+            <td data-label="Refs"><a class="chip ad" href="#ad-1">AD-1</a><a class="chip ad" href="#ad-4">AD-4</a><a class="chip ad" href="#ad-12">AD-12</a><span class="chip">REQ-18</span><span class="chip">REQ-19</span><span class="chip">REQ-24</span><span class="chip">INV-8</span></td>
+          </tr>
+          <tr data-cats="abuse" data-search="reportwavephoto report wave-scoped description reason dedupe informational sealed req-26 req-27 req-32 inv-7 ad-1 ad-10 db unique constraint degradation">
+            <td class="op" data-label="Operation"><code>reportWavePhoto</code><br><span style="font-size:11px;color:var(--muted)">also adds optional <code>description</code></span></td>
+            <td data-label="Old client (absent)">No app-level dedupe, no reason required — but the DB-level unique constraint cannot exempt old clients: a second report on the same photo errors instead of inserting a duplicate (accepted degradation; the first report is preserved — INV-7 safe).</td>
+            <td data-label="New client (present)"><code>description</code> required non-empty (REQ-27); idempotent dedupe per <code>(uuid, photoId)</code>; when photo sealed at insert → <code>status='informational'</code> (REQ-32).</td>
+            <td data-label="Refs"><a class="chip ad" href="#ad-1">AD-1</a><a class="chip ad" href="#ad-10">AD-10</a><span class="chip">REQ-26</span><span class="chip">REQ-27</span><span class="chip">REQ-32</span><span class="chip">INV-7</span></td>
+          </tr>
+          <tr data-cats="abuse" data-search="createabusereport global feed report description dedupe informational sealed req-26 req-27 req-32 inv-7 ad-1 ad-10">
+            <td class="op" data-label="Operation"><code>createAbuseReport</code><br><span style="font-size:11px;color:var(--muted)">also adds optional <code>description</code></span></td>
+            <td data-label="Old client (absent)">No app-level dedupe — same DB-level constraint as <code>reportWavePhoto</code>: a second report on the same photo errors (accepted degradation).</td>
+            <td data-label="New client (present)">No reason required (global feed, REQ-27); idempotent dedupe; when photo sealed → <code>status='informational'</code>.</td>
+            <td data-label="Refs"><a class="chip ad" href="#ad-1">AD-1</a><a class="chip ad" href="#ad-10">AD-10</a><span class="chip">REQ-26</span><span class="chip">REQ-27</span><span class="chip">REQ-32</span><span class="chip">INV-7</span></td>
+          </tr>
+          <tr data-cats="abuse" data-search="dismisswavereport dismissal owner-only facilitator v2 freeze gate informational never deletes req-31 inv-7 ad-1 ad-11 ad-3">
+            <td class="op" data-label="Operation"><code>dismissWaveReport</code></td>
+            <td data-label="Old client (absent)">Facilitator+ gate, unfrozen wave — unchanged (forge keeps facilitator gate during transition); legacy gate is date-window-only.</td>
+            <td data-label="New client (present)">Owner-only gate; freeze gate upgraded to V2 (rejects <code>freezeMode='FROZEN'</code> waves too, closing the legacy date-window gap — AD-3); informational reports are not user-visible and cannot be dismissed; dismissal sets <code>status='dismissed'</code> and never deletes (INV-7).</td>
+            <td data-label="Refs"><a class="chip ad" href="#ad-1">AD-1</a><a class="chip ad" href="#ad-11">AD-11</a><a class="chip ad" href="#ad-3">AD-3</a><span class="chip">REQ-31</span><span class="chip">INV-7</span></td>
+          </tr>
+          <tr data-cats="abuse" data-search="banuserfromwave ban owner-only facilitator v2 freeze auto wave moot non-owner target ux moderation dismiss remove ban req-22 ad-1 ad-11 ad-3 ad-12">
+            <td class="op" data-label="Operation"><code>banUserFromWave</code></td>
+            <td data-label="Old client (absent)">Facilitator+ gate — unchanged; legacy gate is date-window-only.</td>
+            <td data-label="New client (present)">Owner-only gate; freeze gate upgraded to V2 for declared clients (AD-3). Auto-wave case moot: auto waves hold only their owner (INV-8) and a ban requires a non-owner target — the AD-12 auto-wave guard never has a target to fire on. UX companion (final) keeps the ban action — moderation is Dismiss / Remove from wave / Ban from wave, owner-only.</td>
+            <td data-label="Refs"><a class="chip ad" href="#ad-1">AD-1</a><a class="chip ad" href="#ad-11">AD-11</a><a class="chip ad" href="#ad-3">AD-3</a><a class="chip ad" href="#ad-12">AD-12</a><span class="chip">REQ-22</span></td>
+          </tr>
+          <tr data-cats="auto freeze" data-search="updatewave auto wave reject unfreeze transition field edits geo toggle rescue window req-14 req-17 req-19 req-20 ad-1 ad-12 ad-16">
+            <td class="op" data-label="Operation"><code>updateWave</code></td>
+            <td data-label="Old client (absent)">Owner-only updates, any wave — unchanged.</td>
+            <td data-label="New client (present)">Rejects updates to <code>isAutoWave</code> waves (REQ-14); auto waves can never be unfrozen (REQ-19); when the target is a frozen non-auto wave, accepts only the unfreeze transition — field edits (incl. the REQ-20 geo toggle) wait for the REQ-19 rescue window, which closes on re-freeze (AD-16); geo toggle stays owner-only (REQ-20).</td>
+            <td data-label="Refs"><a class="chip ad" href="#ad-1">AD-1</a><a class="chip ad" href="#ad-12">AD-12</a><a class="chip ad" href="#ad-16">AD-16</a><span class="chip">REQ-14</span><span class="chip">REQ-17</span><span class="chip">REQ-19</span><span class="chip">REQ-20</span></td>
+          </tr>
+          <tr data-cats="auto" data-search="deletewave delete wave auto reject req-14 ad-1 ad-12">
+            <td class="op" data-label="Operation"><code>deleteWave</code></td>
+            <td data-label="Old client (absent)">Unchanged.</td>
+            <td data-label="New client (present)">Rejects deletion of <code>isAutoWave</code> waves.</td>
+            <td data-label="Refs"><a class="chip ad" href="#ad-1">AD-1</a><a class="chip ad" href="#ad-12">AD-12</a><span class="chip">REQ-14</span></td>
+          </tr>
+          <tr data-cats="auto" data-search="mergewaves merge auto target source reject req-14 ad-1 ad-12">
+            <td class="op" data-label="Operation"><code>mergeWaves</code></td>
+            <td data-label="Old client (absent)">Unchanged.</td>
+            <td data-label="New client (present)">Rejects <code>isAutoWave</code> waves as merge target or source.</td>
+            <td data-label="Refs"><a class="chip ad" href="#ad-1">AD-1</a><a class="chip ad" href="#ad-12">AD-12</a><span class="chip">REQ-14</span></td>
+          </tr>
+          <tr data-cats="member" data-search="addphototowave move semantics rejected declared clients use addphototowaves multi-membership inv-2 inv-6 ad-5">
+            <td class="op" data-label="Operation"><code>addPhotoToWave</code></td>
+            <td data-label="Old client (absent)">MOVE semantics unchanged (INV-6).</td>
+            <td data-label="New client (present)"><b>REJECTED</b> — declared clients must use <code>addPhotoToWaves</code> (guard protects multi-membership invariants).</td>
+            <td data-label="Refs"><a class="chip ad" href="#ad-5">AD-5</a><span class="chip">INV-2</span><span class="chip">INV-6</span></td>
+          </tr>
+          <tr data-cats="join auto" data-search="joinopenwave join open wave auto reject frozen v2 req-18 inv-8 ad-12 ad-16">
+            <td class="op" data-label="Operation"><code>joinOpenWave</code></td>
+            <td data-label="Old client (absent)">Unchanged — existing join rules.</td>
+            <td data-label="New client (present)">Reject when target wave is <code>isAutoWave</code> (AD-12, INV-8: auto waves hold only their owner) OR frozen under V2 (AD-16, REQ-18).</td>
+            <td data-label="Refs"><a class="chip ad" href="#ad-12">AD-12</a><a class="chip ad" href="#ad-16">AD-16</a><span class="chip">INV-8</span></td>
+          </tr>
+          <tr data-cats="join auto" data-search="joinwavebyinvite join invite wave auto reject frozen v2 req-18 inv-8 ad-12 ad-16">
+            <td class="op" data-label="Operation"><code>joinWaveByInvite</code></td>
+            <td data-label="Old client (absent)">Unchanged — existing join rules.</td>
+            <td data-label="New client (present)">Reject when target wave is <code>isAutoWave</code> (AD-12, INV-8) OR frozen under V2 (AD-16, REQ-18).</td>
+            <td data-label="Refs"><a class="chip ad" href="#ad-12">AD-12</a><a class="chip ad" href="#ad-16">AD-16</a><span class="chip">INV-8</span></td>
+          </tr>
+          <tr data-cats="join auto" data-search="createwaveinvite invite create auto reject frozen v2 ad-12 ad-16">
+            <td class="op" data-label="Operation"><code>createWaveInvite</code></td>
+            <td data-label="Old client (absent)">Unchanged — existing invite rules.</td>
+            <td data-label="New client (present)">Reject when target wave is <code>isAutoWave</code> (AD-12) OR frozen under V2 (AD-16).</td>
+            <td data-label="Refs"><a class="chip ad" href="#ad-12">AD-12</a><a class="chip ad" href="#ad-16">AD-16</a></td>
+          </tr>
+          <tr data-cats="join auto" data-search="revokewaveinvite invite revoke auto reject frozen v2 ad-12 ad-16">
+            <td class="op" data-label="Operation"><code>revokeWaveInvite</code></td>
+            <td data-label="Old client (absent)">Unchanged — existing invite rules.</td>
+            <td data-label="New client (present)">Reject when target wave is <code>isAutoWave</code> (AD-12) OR frozen under V2 (AD-16).</td>
+            <td data-label="Refs"><a class="chip ad" href="#ad-12">AD-12</a><a class="chip ad" href="#ad-16">AD-16</a></td>
+          </tr>
+          <tr data-cats="roles auto" data-search="assignfacilitator facilitator assign auto reject two-role model phase 2 remap ad-12 ad-15">
+            <td class="op" data-label="Operation"><code>assignFacilitator</code></td>
+            <td data-label="Old client (absent)">Unchanged — owner gate, facilitator+ target rules.</td>
+            <td data-label="New client (present)">Reject when target wave is <code>isAutoWave</code> (AD-12); the new app does not surface facilitator assignment (two-role model, AD-15); DB keeps the facilitator value until Phase 2 remap.</td>
+            <td data-label="Refs"><a class="chip ad" href="#ad-12">AD-12</a><a class="chip ad" href="#ad-15">AD-15</a></td>
+          </tr>
+          <tr data-cats="roles auto" data-search="removefacilitator facilitator remove auto reject two-role model ad-12 ad-15">
+            <td class="op" data-label="Operation"><code>removeFacilitator</code></td>
+            <td data-label="Old client (absent)">Unchanged — owner gate.</td>
+            <td data-label="New client (present)">Reject when target wave is <code>isAutoWave</code> (AD-12); the new app does not surface facilitator removal (AD-15).</td>
+            <td data-label="Refs"><a class="chip ad" href="#ad-12">AD-12</a><a class="chip ad" href="#ad-15">AD-15</a></td>
+          </tr>
+          <tr data-cats="join auto freeze" data-search="removeuserfromwave member removal auto reject frozen v2 legacy date-frozen gap ad-12 ad-15 ad-16 ad-3">
+            <td class="op" data-label="Operation"><code>removeUserFromWave</code></td>
+            <td data-label="Old client (absent)">Unchanged — role rules + date-frozen gate (legacy <code>_assertNotDateFrozen</code> misses <code>freezeMode='FROZEN'</code>).</td>
+            <td data-label="New client (present)">Reject when target wave is <code>isAutoWave</code> (AD-12) OR frozen under V2 (AD-16) — the V2 predicate closes the legacy FROZEN-mode gap on this path.</td>
+            <td data-label="Refs"><a class="chip ad" href="#ad-12">AD-12</a><a class="chip ad" href="#ad-15">AD-15</a><a class="chip ad" href="#ad-16">AD-16</a><a class="chip ad" href="#ad-3">AD-3</a></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3 style="margin-top:26px">Changed queries</h3>
+    <div class="grid2">
+      <div class="card">
+        <h3><code>listWaves</code> <span class="chip kind">query</span></h3>
+        <ul class="tight">
+          <li><b>Ordering:</b> <code>lastActivityAt DESC, waveUuid ASC</code> — for <b>all</b> clients (user-confirmed 2027-01-01); backfill preserves initial ordering.</li>
+          <li><b>Filtering:</b> none added — returns all waves regardless of pin/freeze state (REQ-34, management screen).</li>
+          <li><b>Note:</b> ordering is not in INV-6's protected-operations list — a benign refinement.</li>
+        </ul>
+        <span class="chip">REQ-33</span><span class="chip">REQ-34</span><a class="chip ad" href="#ad-9">AD-9</a>
+      </div>
+      <div class="card">
+        <h3><code>listWaveAbuseReports</code> <span class="chip kind">query</span></h3>
+        <ul class="tight">
+          <li><b>Filtering:</b> excludes <code>status='informational'</code> for ALL clients (REQ-32: informational reports are shown to no user); pending/dismissed listing unchanged.</li>
+          <li><b>Note:</b> applies to old clients too — hiding informational records removes nothing and changes no pending/dismissed row any user sees.</li>
+        </ul>
+        <span class="chip">REQ-32</span><span class="chip">INV-7</span><a class="chip ad" href="#ad-11">AD-11</a>
+      </div>
+    </div>
+
+    <h3 style="margin-top:26px">Unchanged operations called by the new app</h3>
+    <div class="card">
+      <ul class="tight">
+        <li><code>autoGroupPhotosIntoWaves</code> — legacy batch survives (REQ-03); build extends its find-or-create freeze filter to skip V2-frozen auto waves AND bumps/sets <code>lastActivityAt</code> on attach and create (AD-9, REQ-33).</li>
+        <li>Friend P2P (<code>createFriendship</code> / <code>acceptFriendshipRequest</code> / <code>deleteFriendship</code>) — untouched (INV-6).</li>
+      </ul>
+    </div>
+
+    <h3 style="margin-top:26px">Additive schema fields</h3>
+    <div class="tbl-wrap">
+      <table class="tbl">
+        <thead><tr><th>Type</th><th>Field</th><th>Purpose</th></tr></thead>
+        <tbody>
+          <tr><td data-label="Type"><code>Wave</code></td><td data-label="Field"><code>isAutoWave</code></td><td data-label="Purpose"><code>Boolean!</code> default false — first-class auto-wave marker (AD-2); NOT backfilled for legacy waves.</td></tr>
+          <tr><td data-label="Type"><code>Wave</code></td><td data-label="Field"><code>deactivatedAt</code></td><td data-label="Purpose"><code>AWSDateTime</code> nullable — set on unpin, cleared on re-pin; NULL = pinned.</td></tr>
+          <tr><td data-label="Type"><code>Wave</code></td><td data-label="Field"><code>lastActivityAt</code></td><td data-label="Purpose"><code>AWSDateTime</code> nullable — backfilled from <code>updatedAt</code>; bumped on wave activity (AD-9).</td></tr>
+          <tr><td data-label="Type"><code>Photo</code></td><td data-label="Field"><code>reportsCount</code></td><td data-label="Purpose"><code>Int!</code> default 0 — pending-report count, <code>commentsCount</code> pattern (AD-10, REQ-28).</td></tr>
+          <tr><td data-label="Type"><code>AbuseReport</code></td><td data-label="Field"><code>description</code></td><td data-label="Purpose"><code>String</code> nullable — report reason (REQ-27/32).</td></tr>
+          <tr><td data-label="Type">gated mutations</td><td data-label="Field"><code>clientProtocol</code></td><td data-label="Purpose">optional <code>String</code> — the version declaration (REQ-36, AD-1).</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="grid2">
+      <div class="card">
+        <h3>New type <code>PickerWave</code></h3>
+        <p style="font-size:13px"><code>waveUuid: String!</code> · <code>name: String!</code> · <code>isAutoWave: Boolean!</code> · <code>isPinnedAuto: Boolean!</code> · <code>geoEligible: Boolean!</code> · <code>geoIneligibleReason: String</code> (null when eligible) · <code>toggleable: Boolean!</code> — server-computed: true only when <code>geoEligible AND NOT isPinnedAuto</code> (pinning disabled for the pinned auto wave and for geo-ineligible waves, the latter with <code>geoIneligibleReason</code>) · <code>photosCount: Int!</code> · <code>lastActivityAt: AWSDateTime!</code></p>
+      </div>
+      <div class="card">
+        <h3>New type <code>AutoWaveAssignResult</code> + new indexes</h3>
+        <p style="font-size:13px"><code>waveUuid: String!</code> · <code>isNewWave: Boolean!</code></p>
+        <p style="font-size:13px"><b>Waves:</b> <code>UNIQUE (createdBy) WHERE isAutoWave AND deactivatedAt IS NULL</code> — one pinned auto wave per user (INV-3).<br>
+        <b>AbuseReports:</b> <code>UNIQUE (uuid, photoId)</code> — one report per user per photo (REQ-26).</p>
+      </div>
+    </div>
+
+    <h3 style="margin-top:26px">Abuse model (AD-10 / AD-11)</h3>
+    <div class="grid2">
+      <div class="card"><h3>Statuses</h3>
+        <p style="font-size:13px"><code>pending</code> · <code>dismissed</code> · <code>informational</code>. Widening: <code>AbuseReports.status STRING(12) → STRING(16)</code> to hold <code>informational</code>.</p></div>
+      <div class="card"><h3><code>informational</code></h3>
+        <p style="font-size:13px"><b>Set when:</b> photo is sealed (AD-3) at report insert time — permanent (user-confirmed 2027-01-01).<br>
+        <b>Effect:</b> recorded with reason; hidden from <code>listWaveAbuseReports</code>; counted in neither public count nor ban; admin-visible at DB level (REQ-32).</p></div>
+      <div class="card"><h3>Dedupe</h3>
+        <p style="font-size:13px">Key <code>(uuid, photoId)</code>. Existing duplicates archived to <code>AbuseReports_archive</code> (earliest kept live) — INV-7 safe (user-confirmed 2027-01-01).</p></div>
+      <div class="card"><h3>Public count &amp; posting ban</h3>
+        <p style="font-size:13px"><b>Public count:</b> <code>Photo.reportsCount</code> counts pending reports only (dismissed excluded, informational never counted — user-confirmed); recount helper on insert/dismiss (commentsCount pattern).<br>
+        <b>Posting ban:</b> <code>COUNT(pending reports vs user's photos, last 10 days) &gt; 3</code> rejects <code>createPhoto</code> (declared clients); <b>never stored</b> (REQ-30); lifts as reports age out. Old clients: legacy all-time count (all statuses) — INV-6 status quo.</p></div>
+    </div>
+  </section>
+
+  <div class="divider" aria-hidden="true"><svg><use href="#wavesym"/></svg></div>
+
+  <section id="migrations">
+    <p class="kicker">04 · data schema &amp; migrations</p>
+    <h2>Phase 1 migrations, rollout, verification gates</h2>
+    <p class="lede">All Phase 1 changes are <b>additive</b> (REQ-37): new nullable/defaulted columns, new indexes, new endpoints. Destructive migrations are deferred to post-rollout (REQ-37, epic Decision 2027-01-01). Sequenced so each step is independently reversible except where noted. Pick a step to inspect it.</p>
+
+    <div class="steps" role="tablist" aria-label="Migration steps">
+      <button class="step active" data-step="1" type="button" aria-label="Step 1">1</button>
+      <button class="step" data-step="2" type="button" aria-label="Step 2">2</button>
+      <button class="step" data-step="3" type="button" aria-label="Step 3">3</button>
+      <button class="step" data-step="4" type="button" aria-label="Step 4">4</button>
+      <button class="step irrev" data-step="5" type="button" aria-label="Step 5 — irreversible in place">5</button>
+      <button class="step" data-step="6" type="button" aria-label="Step 6">6</button>
+      <button class="step" data-step="7" type="button" aria-label="Step 7">7</button>
+      <button class="step" data-step="8" type="button" aria-label="Step 8">8</button>
+      <button class="step" data-step="9" type="button" aria-label="Step 9">9</button>
+    </div>
+
+    <div id="stepPanels">
+      <div class="step-panel active card" data-panel="1">
+        <h3>Step 1 · <code>Waves</code> columns</h3>
+        <p style="font-size:13.5px">Add <code>isAutoWave BOOLEAN NOT NULL DEFAULT false</code>, <code>deactivatedAt TIMESTAMP NULL</code>, <code>lastActivityAt TIMESTAMP NULL</code>.</p>
+        <p class="rollback"><b>Rollback safety:</b> drop columns; old code ignores them.</p>
+      </div>
+      <div class="step-panel card" data-panel="2">
+        <h3>Step 2 · <code>Waves</code> backfill</h3>
+        <p style="font-size:13.5px"><code>lastActivityAt = updatedAt</code> for all rows.</p>
+        <p class="rollback"><b>Rollback safety:</b> reversible (re-derive from <code>updatedAt</code>).</p>
+      </div>
+      <div class="step-panel card" data-panel="3">
+        <h3>Step 3 · <code>Waves</code> pin index</h3>
+        <p style="font-size:13.5px">Partial unique <code>UNIQUE (createdBy) WHERE isAutoWave AND deactivatedAt IS NULL</code> — enforces INV-3.</p>
+        <p class="rollback"><b>Rollback safety:</b> drop index.</p>
+      </div>
+      <div class="step-panel card" data-panel="4">
+        <h3>Step 4 · <code>AbuseReports</code> columns</h3>
+        <p style="font-size:13.5px">Add <code>description TEXT NULL</code>; widen <code>status STRING(12) → STRING(16)</code> (to hold <code>informational</code>).</p>
+        <p class="rollback"><b>Rollback safety:</b> drop column / narrow.</p>
+      </div>
+      <div class="step-panel card" data-panel="5">
+        <h3>Step 5 · <code>AbuseReports</code> dedupe <span class="chip warnchip">irreversible in place</span></h3>
+        <p style="font-size:13.5px">Collapse existing duplicates per <code>(uuid, photoId)</code>: keep the earliest in the live table, move the rest to <code>AbuseReports_archive</code> — <b>irreversible in place; reconstructable only from the archive</b>.</p>
+        <p class="rollback"><b>Rollback safety:</b> archive retains every row; no report is destroyed (INV-7).</p>
+      </div>
+      <div class="step-panel card" data-panel="6">
+        <h3>Step 6 · <code>AbuseReports</code> constraint</h3>
+        <p style="font-size:13.5px"><code>UNIQUE (uuid, photoId)</code> — enforces REQ-26.</p>
+        <p class="rollback"><b>Rollback safety:</b> drop constraint.</p>
+      </div>
+      <div class="step-panel card" data-panel="7">
+        <h3>Step 7 · <code>Photos</code> column</h3>
+        <p style="font-size:13.5px">Add <code>reportsCount INT NOT NULL DEFAULT 0</code>; backfill = pending-report count per photo.</p>
+        <p class="rollback"><b>Rollback safety:</b> drop column.</p>
+      </div>
+      <div class="step-panel card" data-panel="8">
+        <h3>Step 8 · GraphQL schema</h3>
+        <p style="font-size:13.5px">Additive fields (<code>Wave.isAutoWave/deactivatedAt/lastActivityAt</code>, <code>Photo.reportsCount</code>, <code>AbuseReport.description</code>), optional <code>clientProtocol</code> on branching mutations, optional <code>description</code> on the two report mutations, new mutations + <code>listPickerWaves</code> query.</p>
+        <p class="rollback"><b>Rollback safety:</b> revert schema; old clients unaffected.</p>
+      </div>
+      <div class="step-panel card" data-panel="9">
+        <h3>Step 9 · Resolver dispatch</h3>
+        <p style="font-size:13.5px">Extend <code>getArgs</code> for branching mutations with <code>clientProtocol</code>; register new handlers.</p>
+        <p class="rollback"><b>Rollback safety:</b> revert deploy.</p>
+      </div>
+    </div>
+
+    <div class="note"><b class="tag">Note on step 5 (dedupe)</b>
+      The unique constraint (step 6) cannot exist while duplicate <code>(uuid, photoId)</code> rows remain. Destroying duplicate rows would contradict INV-7 ("the system shall never remove abuse reports"), so duplicates are <b>archived</b>, not deleted: every historical report row survives in <code>AbuseReports_archive</code> and remains available for admin analysis. Archived duplicates do not count toward the legacy all-time ban — the ban query reads only the live table — a deliberate, accepted effect of enforcing REQ-26.</div>
+
+    <h3 style="margin-top:24px">Phase 2 — post-rollout (deferred backlog, not epic stories)</h3>
+    <div class="card">
+      <ul class="tight">
+        <li>Facilitator→participant role remap and code-reference removal.</li>
+        <li>Freeze-exemption removal.</li>
+        <li>Legacy auto-wave marker backfill + legacy freeze-semantics migration.</li>
+        <li>Retirement of the version-gate old-path branches.</li>
+      </ul>
+      <p style="font-size:13px;color:var(--muted)">These cannot be verified until store rollout completes (epic Decision 2027-01-01) and are tracked as a backlog item, not as stories.</p>
+    </div>
+
+    <h3 style="margin-top:24px">Rollout sequencing</h3>
+    <div class="card">
+      <ol style="margin:0;padding-left:20px;font-size:13.5px">
+        <li style="margin:6px 0">Backend deploys Phase 1. Every new rule stays dormant — an absent <code>clientProtocol</code> yields legacy behavior, so store-published clients are unaffected (<code>INV-6</code>).</li>
+        <li style="margin:6px 0">The new app ships with the picker, the new mutations, and <code>clientProtocol</code> injection (plus the <code>GATED_MUTATION_NAMES</code> update).</li>
+        <li style="margin:6px 0">Store rollout completes; post-rollout cleanup (Phase 2) becomes verifiable.</li>
+      </ol>
+    </div>
+
+    <h3 style="margin-top:24px">Verification gates — all before the Phase 1 deploy</h3>
+    <p class="lede">The dormant-then-activated rollout is an assertion until these run.</p>
+    <div class="grid3">
+      <div class="card"><h3>Gate 1 · Version-gate branch tests</h3>
+        <p style="font-size:13px">For every mutation in <code>changedMutations</code>, a jest suite (<code>npx jest --watchman=false</code>) asserts both branches: <code>clientProtocol</code> absent → legacy rules; present → new rules.</p></div>
+      <div class="card"><h3>Gate 2 · Old-client smoke (INV-6)</h3>
+        <p style="font-size:13px">Manual smoke of the five protected operations — posting photos, deleting photos, adding and removing comments, photo auto-grouping, establishing friend connections — against a Phase 1 backend with no declaration, on a store-version build. One expected difference, not a regression: a second abuse report on the same photo errors for old clients too (the DB-level dedupe cannot exempt them — migration step 6; the first report is preserved).</p></div>
+      <div class="card"><h3>Gate 3 · Migration rehearsal</h3>
+        <p style="font-size:13px">Up/down rehearsal of all 9 steps in staging before any production deploy. Step 5 has no down-migration — its reversal is reconstruction from <code>AbuseReports_archive</code>, which the rehearsal explicitly verifies (create the archive, run the dedupe, restore, compare row counts).</p></div>
+    </div>
+  </section>
+
+  <div class="divider" aria-hidden="true"><svg><use href="#wavesym"/></svg></div>
+
+  <section id="flows">
+    <p class="kicker">05 · component &amp; state flows</p>
+    <h2>Component and state flows</h2>
+
+    <h3 style="margin-top:18px">Capture → upload (new app)</h3>
+    <div class="fstep"><b>1 · Picker (slide-up).</b> User opens the picker, pins/unpins waves. The picker persists manual pins (AsyncStorage) and merges them with the server-owned pinned auto wave. The badge shows the count of pinned target waves <b>before</b> the capture is taken (REQ-09); pin state persists across captures and app updates (REQ-08, AD-7).</div>
+    <div class="farrow" aria-hidden="true">↓</div>
+    <div class="fstep"><b>2 · Capture.</b> Queue item carries <code>waveUuids[]</code> + location. Legacy queue items (single <code>waveUuid</code>, written by an old app build before an update) are read by the new app as a one-element <code>waveUuids</code> list — the queue persists across app updates, so the new reader must accept the old shape.</div>
+    <div class="farrow" aria-hidden="true">↓</div>
+    <div class="fstep"><b>3 · <code>createPhoto</code></b> (unchanged; ban check branches on <code>clientProtocol</code>) → photo row (geocoded).</div>
+    <div class="farrow" aria-hidden="true">↓</div>
+    <div class="fstep"><b>4 · <code>assignPhotoToAutoWave</code></b> — resolve/create/pin the auto wave; idempotent.</div>
+    <div class="farrow" aria-hidden="true">↓</div>
+    <div class="fstep"><b>5 · <code>addPhotoToWaves</code></b> — add to pinned manual waves (add semantics; idempotent).</div>
+    <div class="note info"><b class="tag">Failure contract</b>
+      Any step fails → item stays queued, retried; all attach steps are idempotent (<code>ON CONFLICT DO NOTHING</code>).</div>
+    <div class="note"><b class="tag">WaveDetail capture gate (AD-7, user decision 2027-01-01)</b>
+      On <code>WaveDetail</code> the same picker appears beside the capture button, and capture stays <b>disabled until the viewed wave is unfrozen and pinned</b> — frozen releases via owner unfreeze (REQ-19), unpinned releases via pinning in the picker. When capture is enabled on <code>WaveDetail</code>, the viewed wave is in the pinned set, so it is always a target on that screen. This refines the UX companion's <code>!isFrozen</code> footer gate to <code>!isFrozen &amp;&amp; isPinned</code>; the UX companion should be updated at its next touch.</div>
+
+    <h3 style="margin-top:26px">Auto-wave lifecycle (state)</h3>
+    <div class="grid2" style="align-items:start">
+      <svg class="diagram" viewBox="0 0 340 420" role="img" aria-label="Auto-wave lifecycle: Pinned to Unpinned to Frozen. Pinned can return to Unpinned only before freeze; Frozen is a dead end.">
+        <defs>
+          <marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path class="arrowhead" d="M0,0 L10,5 L0,10 z"/>
+          </marker>
+          <marker id="ah-a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path class="arrowhead-accent" d="M0,0 L10,5 L0,10 z"/>
+          </marker>
+        </defs>
+        <circle cx="170" cy="12" r="5" fill="currentColor"/>
+        <path class="edge-accent" d="M170,17 L170,44" marker-end="url(#ah-a)"/>
+        <text class="t-tag" x="182" y="34">INV-3</text>
+        <rect class="node" x="85" y="48" width="170" height="52" rx="14"/>
+        <text class="t-title" x="170" y="70" text-anchor="middle">Pinned</text>
+        <text class="t-sub" x="170" y="88" text-anchor="middle">isAutoWave AND deactivatedAt IS NULL</text>
+        <path class="edge" d="M120,100 C112,130 112,150 120,180" marker-end="url(#ah)"/>
+        <text class="t-tag" x="60" y="140" text-anchor="middle">REQ-11</text>
+        <path class="edge" d="M220,180 C228,150 228,130 220,100" marker-end="url(#ah)"/>
+        <text class="t-tag" x="280" y="140" text-anchor="middle">REQ-13</text>
+        <rect class="node" x="85" y="184" width="170" height="52" rx="14"/>
+        <text class="t-title" x="170" y="206" text-anchor="middle">Unpinned</text>
+        <text class="t-sub" x="170" y="224" text-anchor="middle">deactivatedAt set (non-null)</text>
+        <path class="edge-accent" d="M170,236 L170,296" marker-end="url(#ah-a)"/>
+        <text class="t-tag" x="182" y="270">REQ-12</text>
+        <rect class="node-dead" x="85" y="300" width="170" height="52" rx="14"/>
+        <text class="t-title" x="170" y="322" text-anchor="middle">Frozen</text>
+        <text class="t-sub" x="170" y="340" text-anchor="middle">deactivatedAt + 1 month passed</text>
+        <path class="edge" d="M170,352 L170,386" marker-end="url(#ah)"/>
+        <text class="t-tag t-tag-warn" x="182" y="374">REQ-14/15</text>
+        <circle cx="170" cy="396" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/>
+        <circle cx="170" cy="396" r="2.5" fill="currentColor"/>
+      </svg>
+      <div>
+        <ul class="tight legend">
+          <li><b>Capture → Pinned:</b> capture creates/finds the user's auto wave (INV-3).</li>
+          <li><b>Pinned → Unpinned:</b> user moves out of geo bounds OR season switch (REQ-11); <code>deactivatedAt = now</code>.</li>
+          <li><b>Unpinned → Pinned:</b> user returns in bounds before freeze (REQ-13); <code>deactivatedAt</code> cleared.</li>
+          <li><b>Unpinned → Frozen:</b> <code>deactivatedAt + 1 month</code> (REQ-12).</li>
+          <li><b>Frozen → dead:</b> no re-pin, no user actions; clone is the only escape (REQ-14/15).</li>
+        </ul>
+        <ul class="tight" style="margin-top:12px">
+          <li><b>Pinned</b> ⟺ <code>isAutoWave AND deactivatedAt IS NULL</code>. The partial unique index (Phase 1 step 3) holds exactly one pinned auto wave per user (INV-3).</li>
+          <li>The freeze clock is <code>deactivatedAt + 1 month</code>. <code>freezeDate</code> is kept in sync (<code>unpin → freezeDate = deactivatedAt + 1 month</code>; <code>re-pin/create → freezeDate = far-future sentinel</code>) so legacy readers (<code>_isWaveFrozen</code>) see a consistent frozen state for old clients; <code>_updatePhotosCount</code> <b>skips</b> the <code>freezeDate</code> slide for <code>isAutoWave</code> rows so the <code>deactivatedAt</code> clock is not drifted.</li>
+          <li>Pin transitions are evaluated <b>lazily</b> at capture-time assign and at <code>listPickerWaves</code> (the only points the system learns the user's location). No background job is introduced — the system cannot observe movement between these points (INV-neutral; mechanics settle at build time per the epic assumption).</li>
+        </ul>
+      </div>
+    </div>
+
+    <h3 style="margin-top:26px">Version-gate decision (per gated mutation)</h3>
+    <div class="fstep"><b>New app link</b> — mutation sent with <code>deviceUUID + clientProtocol</code> injected (the <code>gatedMutationLink</code> rewrite).</div>
+    <div class="farrow" aria-hidden="true">↓</div>
+    <div class="fstep"><b>Dispatcher</b> (<code>lambda-fns/index.ts</code>) — maps <code>event.info.fieldName</code> to resolver + <code>getArgs</code>.</div>
+    <div class="farrow" aria-hidden="true">↓</div>
+    <div class="fstep"><b>Attestation gate</b> — <code>assertMutationAttested(uuid, deviceUUID)</code> runs before the resolver; passes.</div>
+    <div class="farrow" aria-hidden="true">↓</div>
+    <div class="fstep"><b>Resolver</b> — receives <code>(...getArgs incl. clientProtocol)</code> and branches:</div>
+    <div class="branch">
+      <div class="card"><b style="color:var(--accent)">clientProtocol present →</b> new rules: seal, rolling ban, auto-wave guard.</div>
+      <div class="card"><b style="color:var(--warn)">clientProtocol absent →</b> legacy rules (unchanged — INV-6).</div>
+    </div>
+
+    <h3 style="margin-top:26px">Report → seal → ban</h3>
+    <div class="fstep"><b>1 · Reporter</b> submits a report (+reason if wave-scoped) via <code>reportWavePhoto</code> / <code>createAbuseReport</code>.</div>
+    <div class="farrow" aria-hidden="true">↓</div>
+    <div class="fstep"><b>2 · Dedupe</b> on <code>(uuid, photoId)</code>.</div>
+    <div class="farrow" aria-hidden="true">↓</div>
+    <div class="fstep"><b>3 · Seal check (V2):</b> is the photo in any frozen wave?</div>
+    <div class="branch">
+      <div class="card"><b style="color:var(--warn)">sealed →</b> <code>status='informational'</code> — hidden, uncounted, ban-neutral (REQ-32).</div>
+      <div class="card"><b style="color:var(--accent)">not sealed →</b> <code>status='pending'</code>, <code>description</code> set.</div>
+    </div>
+    <div class="farrow" aria-hidden="true">↓</div>
+    <div class="fstep"><b>4 · <code>createPhoto</code> ban check:</b> <code>COUNT(pending reports vs user's photos, last 10 days)</code>; <code>&gt; 3</code> → reject new photo (REQ-29), else allow.</div>
+  </section>
+
+  <div class="divider" aria-hidden="true"><svg><use href="#wavesym"/></svg></div>
+
+  <section id="ai">
+    <p class="kicker">06 · ai boundaries</p>
+    <h2>AI and probabilistic boundaries</h2>
+    <div class="card">
+      <p style="font-size:13.5px;margin:0">This epic introduces <b>no LLM, RAG, agent loop, or other probabilistic/ML component</b>. The only non-deterministic-looking dependency is reverse geocoding in <code>createPhoto</code> (<code>@aws-sdk/client-geo-places</code>), which is a deterministic external service call already in the shipped path, not a model inference this epic adds or modifies. No AI boundaries to design; no eval gates or metered-cost bounds apply.</p>
+    </div>
+  </section>
+
+  <div class="divider" aria-hidden="true"><svg><use href="#wavesym"/></svg></div>
+
+  <section id="decisions">
+    <p class="kicker">07 · invariants &amp; decisions</p>
+    <h2>Invariants and decisions — AD-1 … AD-16</h2>
+    <p class="lede">Each AD-n is verified against the epic's binary invariants (<code>INV-1</code>…<code>INV-8</code>). The epic carries no numeric <code>OKR-N</code> bounds (the OKR table is empty; <code>Done when</code> checks stand as interim measures — Open question 5), so verification is against invariants only. Decisions the user explicitly confirmed carry a confirmation chip; all 16 stood through the finalize reviews.</p>
+    <div class="ad-tools">
+      <button id="expandAll" type="button">Expand all</button>
+      <button id="collapseAll" type="button">Collapse all</button>
+    </div>
+
+    <details class="ad" id="ad-1">
+      <summary><span class="ad-id">AD-1</span><span class="ad-title">Client rule-set declaration gates every new rule</span><span class="chip confirm">confirmed 2027-01-01</span></summary>
+      <div class="ad-body">
+        <div class="ad-field"><span class="lbl binds">Binds</span><p>The behavior branch of every operation under <code>contract.yaml: changedMutations</code> (20 mutations — the original 13 plus the seven AD-12/AD-16 additions: <code>joinOpenWave</code>, <code>joinWaveByInvite</code>, <code>createWaveInvite</code>, <code>revokeWaveInvite</code>, <code>assignFacilitator</code>, <code>removeFacilitator</code>, <code>removeUserFromWave</code>); the <code>gatedMutationLink</code> injection; the dispatcher <code>getArgs</code> for those mutations.</p></div>
+        <div class="ad-field"><span class="lbl prevents">Prevents</span><p>New rules reaching store-published clients (INV-6); new clients silently running legacy rules.</p></div>
+        <div class="ad-field"><span class="lbl rule">Rule</span><p>The app injects an optional <code>clientProtocol</code> string into gated mutation documents through the existing <code>gatedMutationLink</code> rewrite (the same single site that injects <code>deviceUUID</code>). The backend reads <code>event.arguments.clientProtocol</code> through <code>getArgs</code>. When the declaration is absent, the backend applies existing rules; when present, the new rules for that mutation. The declaration rides <b>only</b> the 20 <code>changedMutations</code>; the new mutations receive <code>deviceUUID</code> only, never <code>clientProtocol</code> — their schemas declare no such argument, and AppSync rejects undeclared arguments.</p></div>
+        <div class="ad-field"><span class="lbl why">Why</span><p>One declaration point keeps the compatibility surface auditable and matches the attestation gate's proven <code>event.arguments</code> read path.</p></div>
+        <div class="ad-field"><span class="lbl rule">Mechanism adopted; value format locked</span><p>The forge record says the link "injects <code>appVersion</code>." This design uses a <b>bundle-scoped protocol marker</b> (a constant such as <code>"2"</code>, bumped when the backend rule set changes) rather than app semver, because EAS Update can replace the JS bundle independently of the binary version: the marker travels with the bundle that expects the new rules, while a binary semver could lag the bundle and mismatch. <b>User confirmed 2027-01-01</b> — this deviates from the forge's <code>appVersion</code> wording; the forge record should be updated at its next touch.</p></div>
+        <p class="verified">Gates: the 20 <code>changedMutations</code> above (see <a href="#contracts">Contracts</a>).</p>
+      </div>
+    </details>
+
+    <details class="ad" id="ad-2">
+      <summary><span class="ad-id">AD-2</span><span class="ad-title">Auto waves get a first-class marker and a pin-lifecycle clock</span></summary>
+      <div class="ad-body">
+        <div class="ad-field"><span class="lbl binds">Binds</span><p><code>Waves.isAutoWave</code>, <code>Waves.deactivatedAt</code>, the partial unique index, <code>_updatePhotosCount</code>, every auto-wave lifecycle transition.</p></div>
+        <div class="ad-field"><span class="lbl prevents">Prevents</span><p>Convention-only auto-wave identification (the forge weak point); more than one pinned auto wave per user (INV-3); a drifting freeze clock.</p></div>
+        <div class="ad-field"><span class="lbl rule">Rule</span><p>A new column <code>Waves.isAutoWave</code> (boolean, default false) marks system-created auto waves. A new column <code>Waves.deactivatedAt</code> (nullable timestamp) is set when an auto wave is unpinned and cleared when it is re-pinned; <code>deactivatedAt IS NULL</code> means the auto wave is pinned. A partial unique index on <code>(createdBy) WHERE isAutoWave AND deactivatedAt IS NULL</code> enforces one pinned auto wave per user. An auto wave is frozen when <code>deactivatedAt</code> is non-null AND now ≥ <code>deactivatedAt + 1 month</code>. The backend does <b>not</b> backfill <code>isAutoWave</code> for legacy waves — legacy auto waves stay unmarked and keep legacy freeze semantics (deferred to Phase 2, REQ-37).</p></div>
+        <div class="ad-field"><span class="lbl why">Why</span><p>The epic assumes a first-class marker and a stored unpin timestamp; this gives both without touching legacy data destructively.</p></div>
+        <p class="verified">Verified against INV-3 (one pinned auto wave) and INV-8 (auto waves are owner-only — the marker plus owner-only membership enforcement in <a href="#ad-12">AD-12</a>).</p>
+      </div>
+    </details>
+
+    <details class="ad" id="ad-3">
+      <summary><span class="ad-id">AD-3</span><span class="ad-title">One unified freeze predicate serves new-client paths</span></summary>
+      <div class="ad-body">
+        <div class="ad-field"><span class="lbl binds">Binds</span><p>Every new-client freeze/seal check; leaves the legacy <code>_isWaveFrozen</code> untouched for old clients.</p></div>
+        <div class="ad-field"><span class="lbl prevents">Prevents</span><p>Two divergent freeze definitions; old-client behavior drift (INV-6).</p></div>
+        <div class="ad-field"><span class="lbl rule">Rule</span><p>The backend adds <code>_isWaveFrozenV2(wave)</code>: a wave is frozen when <code>freezeMode = 'FROZEN'</code>, OR <code>freezeMode = 'AUTO'</code> AND (the <code>splashDate..freezeDate</code> window has passed OR (<code>isAutoWave</code> AND <code>deactivatedAt</code> passed the one-month clock)). New-client paths call <code>_isWaveFrozenV2</code>; legacy paths keep <code>_isWaveFrozen</code>. A photo is <b>sealed</b> when any of its wave memberships is frozen under V2 — checked across <b>all</b> memberships, with no role exemption.</p></div>
+        <div class="ad-field"><span class="lbl why">Why</span><p>V2 subsumes the legacy predicate for new clients and fixes the latent gap where <code>_assertNotDateFrozen</code> misses <code>freezeMode='FROZEN'</code> waves.</p></div>
+        <p class="verified">Verified against INV-4 (seal) and INV-6 (legacy paths unchanged).</p>
+      </div>
+    </details>
+
+    <details class="ad" id="ad-4">
+      <summary><span class="ad-id">AD-4</span><span class="ad-title">Record-level seal binds declared clients; legacy exemptions survive for old clients</span></summary>
+      <div class="ad-body">
+        <div class="ad-field"><span class="lbl binds">Binds</span><p><code>deletePhoto</code>, <code>createComment</code>, <code>deleteComment</code>, <code>removePhotoFromWave</code> on declared clients.</p></div>
+        <div class="ad-field"><span class="lbl prevents">Prevents</span><p>Deletion or commenting on a sealed photo through any new-client view (INV-4); breaking old clients (INV-6).</p></div>
+        <div class="ad-field"><span class="lbl rule">Rule</span><p>When a declared client deletes a photo, posts a comment, deletes a comment, or removes a photo from a wave, the backend rejects the action if the photo is sealed (AD-3). Sealed photos may still be added to, and removed from, <b>non-frozen</b> waves (REQ-24) — the seal governs record immutability and comments, not membership curation. An old client keeps today's behavior, including the owner delete/comment exemptions.</p></div>
+        <div class="ad-field"><span class="lbl why">Why</span><p>This is the forge's accepted transition trade-off: the absolute seal binds new-client traffic; old clients keep the status quo, never an expanded permission.</p></div>
+        <p class="verified">Verified against INV-4, INV-5 (visibility is never restricted by the seal), INV-6.</p>
+      </div>
+    </details>
+
+    <details class="ad" id="ad-5">
+      <summary><span class="ad-id">AD-5</span><span class="ad-title">Multi-wave attach uses new mutations; addPhotoToWave keeps MOVE for old clients</span></summary>
+      <div class="ad-body">
+        <div class="ad-field"><span class="lbl binds">Binds</span><p><code>addPhotoToWaves</code>, <code>assignPhotoToAutoWave</code>, <code>addPhotoToWave</code>.</p></div>
+        <div class="ad-field"><span class="lbl prevents">Prevents</span><p>MOVE semantics silently destroying multi-wave membership on new clients; old-client breakage (INV-6).</p></div>
+        <div class="ad-field"><span class="lbl rule">Rule</span><p>The backend adds <code>addPhotoToWaves(photoId, uuid, waveUuids)</code>: for each target wave it checks membership (rejects non-members, INV-1/REQ-04), rejects frozen targets (REQ-18), enforces geo bounds (REQ-21), checks the wave-level ban, and inserts the membership idempotently (<code>ON CONFLICT DO NOTHING</code>) — it never removes an existing membership. <code>addPhotoToWave</code> keeps its MOVE semantics for old clients and <b>rejects declared clients</b>, directing them to <code>addPhotoToWaves</code>.</p></div>
+        <div class="ad-field"><span class="lbl why">Why</span><p>The new app must never invoke MOVE on a multi-wave photo; the guard makes that impossible for declared clients while leaving old behavior intact.</p></div>
+        <p class="verified">Verified against INV-1, INV-6. INV-2 (every photo belongs to exactly one auto wave — the auto wave of its capture location and season — plus zero or more non-auto waves) binds declared-client traffic during transition: old-client MOVE can still move a photo out of its capture auto wave until Phase 2 retires legacy auto waves — the same transition trade-off AD-4 states for INV-4.</p>
+      </div>
+    </details>
+
+    <details class="ad" id="ad-6">
+      <summary><span class="ad-id">AD-6</span><span class="ad-title">Capture-time assignment is an idempotent, queue-retried attach</span><span class="chip confirm">confirmed 2027-01-01</span></summary>
+      <div class="ad-body">
+        <div class="ad-field"><span class="lbl binds">Binds</span><p><code>assignPhotoToAutoWave</code>, the upload queue payload, <code>processCompleteUpload</code>.</p></div>
+        <div class="ad-field"><span class="lbl prevents">Prevents</span><p>Lost or duplicated auto-wave assignment across retries; ungrouped legacy photos losing their batch path (REQ-03).</p></div>
+        <div class="ad-field"><span class="lbl rule">Rule</span><p>The capture flow calls <code>createPhoto</code> (unchanged), then <code>assignPhotoToAutoWave</code>, then <code>addPhotoToWaves</code> for the pinned manual waves. Every attach step is idempotent, so a queue retry re-runs the sequence without duplicating memberships. The queue item carries <code>waveUuids[]</code>; the new reader accepts a legacy single-<code>waveUuid</code> item as a one-element list. The manual <code>autoGroupPhotosIntoWaves</code> batch is unchanged for legacy photos (REQ-03); its find-or-create freeze filter is extended to skip V2-frozen auto waves at build time. The <code>groupingLevel</code> for a newly created auto wave comes from the user's auto-group setting, sent by the client (default <code>CITY</code>) — <b>user confirmed 2027-01-01</b>.</p></div>
+        <div class="ad-field"><span class="lbl why">Why</span><p>Idempotent steps let the existing queue-retry contract absorb partial failures without new machinery.</p></div>
+        <p class="verified">Verified against INV-1, INV-2, INV-6.</p>
+      </div>
+    </details>
+
+    <details class="ad" id="ad-7">
+      <summary><span class="ad-id">AD-7</span><span class="ad-title">Pin state splits: manual pins are client-persisted, auto pins are server-owned</span><span class="chip confirm">WaveDetail gate confirmed 2027-01-01</span></summary>
+      <div class="ad-body">
+        <div class="ad-field"><span class="lbl binds">Binds</span><p>Picker pin toggles, the capture payload, auto-wave lifecycle transitions.</p></div>
+        <div class="ad-field"><span class="lbl prevents">Prevents</span><p>Pin state loss across captures (REQ-08); client-server disagreement about the pinned auto wave (INV-3).</p></div>
+        <div class="ad-field"><span class="lbl rule">Rule</span><p>Manual (non-auto) pin state persists client-side in AsyncStorage (the <code>groupingStorage.js</code> pattern) and is sent with the capture as <code>waveUuids</code>. Auto-wave pin state is server-owned (AD-2 columns) and system-managed. The picker merges both: manual pins from storage, the pinned auto wave from <code>listPickerWaves</code>. Unpinning a manual wave removes it from <code>waveUuids</code>, stopping uploads to it; unpinning an auto wave is a server transition. The viewed wave is <b>not</b> an implicit capture target: capture targets are exactly the pinned set (manual pins + the pinned auto wave), matching the UX companion's settled badge count ("pinned auto + pinned eligible waves").</p>
+        <p><b>WaveDetail capture gate (user decision 2027-01-01):</b> <code>WaveDetail</code> shows the same picker as the main feed, and its capture button is <b>disabled unless the viewed wave is unfrozen AND pinned</b> — frozen releases via owner unfreeze (REQ-19), unpinned releases via pinning in the picker. When capture is enabled on <code>WaveDetail</code>, the viewed wave is in the pinned set, so it is always a target on that screen. This refines the UX companion's <code>!isFrozen</code> footer gate to <code>!isFrozen &amp;&amp; isPinned</code>; the UX companion should be updated at its next touch.</p></div>
+        <div class="ad-field"><span class="lbl why">Why</span><p>Matches the shipped split — grouping state is already client-persisted, while the auto-wave lifecycle is system-controlled (REQ-10).</p></div>
+        <p class="verified">Verified against INV-1, INV-3, REQ-08.</p>
+      </div>
+    </details>
+
+    <details class="ad" id="ad-8">
+      <summary><span class="ad-id">AD-8</span><span class="ad-title">The picker is a dedicated query, not an overloaded listWaves</span></summary>
+      <div class="ad-body">
+        <div class="ad-field"><span class="lbl binds">Binds</span><p><code>listPickerWaves(uuid, lat, lon)</code>.</p></div>
+        <div class="ad-field"><span class="lbl prevents">Prevents</span><p>Old-client <code>listWaves</code> behavior drift; picker logic leaking into a shared query.</p></div>
+        <div class="ad-field"><span class="lbl rule">Rule</span><p>The backend adds <code>listPickerWaves(uuid, lat, lon)</code> returning only unfrozen waves, ordered by <code>lastActivityAt</code> descending, with the pinned auto wave first and non-toggleable, unpinned auto waves hidden, and each geo-ineligible wave flagged with a concrete reason (server-computed at <code>lat, lon</code>: radius check for geo-bounded waves, anchor+threshold for auto waves). Each entry carries <code>waveUuid, name, isAutoWave, isPinnedAuto, geoEligible, geoIneligibleReason, toggleable, photosCount, lastActivityAt</code>; <code>toggleable = geoEligible AND NOT isPinnedAuto</code>, computed server-side. Photo strips lazy-load through the existing <code>fetchWavePhotos</code>.</p></div>
+        <div class="ad-field"><span class="lbl why">Why</span><p>A dedicated query keeps picker rules (eligibility, ordering, filtering) out of the shared list and off the old-client path.</p></div>
+        <p class="verified">Verified against INV-5 (the picker never gates visibility — it gates <i>targets</i>), REQ-05..07, REQ-33.</p>
+      </div>
+    </details>
+
+    <details class="ad" id="ad-9">
+      <summary><span class="ad-id">AD-9</span><span class="ad-title">Wave activity is an explicit column; lists sort by it</span><span class="chip confirm">confirmed 2027-01-01</span></summary>
+      <div class="ad-body">
+        <div class="ad-field"><span class="lbl binds">Binds</span><p><code>Waves.lastActivityAt</code>; the photo add/remove and comment add/remove paths; <code>listWaves</code> ordering.</p></div>
+        <div class="ad-field"><span class="lbl prevents">Prevents</span><p>Comment activity being invisible to wave ordering (REQ-33); ambiguous "activity."</p></div>
+        <div class="ad-field"><span class="lbl rule">Rule</span><p>The backend adds <code>Waves.lastActivityAt</code> (backfilled from <code>updatedAt</code>) and bumps it when a photo is added to a wave, when a photo is removed from a wave, when a comment is added to a photo, or when a comment is removed from a photo. A comment bumps <code>lastActivityAt</code> on <b>every</b> wave that contains the photo's membership. The legacy batch (<code>autoGroupPhotosIntoWaves</code>) sets <code>lastActivityAt</code> on waves it creates and bumps it on waves it attaches photos to, so the legacy-photo path keeps REQ-33 ordering. <code>listWaves</code> orders by <code>lastActivityAt DESC, waveUuid ASC</code> for all clients.</p></div>
+        <div class="ad-field"><span class="lbl why">Why</span><p>An explicit column makes activity observable and keeps <code>updatedAt</code> (legacy <code>MAX(photo.createdAt)</code>) untouched for compatibility.</p></div>
+        <p class="verified">Verified against REQ-33. The sort change is permitted for old clients: ordering is not in the INV-6 protected-operations list — <b>user confirmed 2027-01-01</b>.</p>
+      </div>
+    </details>
+
+    <details class="ad" id="ad-10">
+      <summary><span class="ad-id">AD-10</span><span class="ad-title">Abuse reports gain a reason, a dedupe key, an info-only status, and a public count</span><span class="chip confirm">confirmed 2027-01-01</span></summary>
+      <div class="ad-body">
+        <div class="ad-field"><span class="lbl binds">Binds</span><p><code>AbuseReports.description</code>, <code>status</code> values, the <code>(uuid, photoId)</code> unique constraint, <code>Photo.reportsCount</code>, the ban query in <code>createPhoto</code>.</p></div>
+        <div class="ad-field"><span class="lbl prevents">Prevents</span><p>Duplicate reports (REQ-26); reason-less wave-scoped reports (REQ-27); sealed-photo reports inflating counts or bans (REQ-32); stored ban state (REQ-30).</p></div>
+        <div class="ad-field"><span class="lbl rule">Rule</span><p>Wave-scoped reports from declared clients require a non-empty <code>description</code>; global-feed reports need none. At most one report per <code>(uuid, photoId)</code> is accepted: the unique constraint backs an idempotent upsert for new clients that returns the existing row. When a reported photo is sealed (AD-3) at insert time, the report is recorded with <code>status='informational'</code> — shown to no user, counted in neither the public count nor the ban, and available to administrators. <code>Photo.reportsCount</code> counts pending reports, maintained by a recount helper on insert/dismiss: dismissals decrement; informational never counts. <code>createPhoto</code> computes the posting ban as <code>COUNT(pending reports against the user's photos within the last 10 days) &gt; 3</code> — never stored; it lifts as reports age out. Old clients keep the legacy all-time count, which includes dismissed reports: the REQ-31 exclusion of dismissed reports binds declared clients only, permitted by REQ-36/INV-6.</p></div>
+        <div class="ad-field"><span class="lbl why">Why</span><p>This implements REQ-26..32 without storing ban state and without removing any report (INV-7).</p></div>
+        <p class="verified">Verified against INV-4, INV-7, REQ-26..32. Info-only status is evaluated at insert time (a report filed against a sealed photo stays informational even if the wave later unfreezes), the public count is pending-only, and dedupe archives rather than deletes — <b>all user confirmed 2027-01-01</b>.</p>
+      </div>
+    </details>
+
+    <details class="ad" id="ad-11">
+      <summary><span class="ad-id">AD-11</span><span class="ad-title">Dismissal and wave bans move to the owner for declared clients</span></summary>
+      <div class="ad-body">
+        <div class="ad-field"><span class="lbl binds">Binds</span><p><code>dismissWaveReport</code>, <code>banUserFromWave</code>, <code>listWaveAbuseReports</code>.</p></div>
+        <div class="ad-field"><span class="lbl prevents">Prevents</span><p>Facilitator powers persisting on new clients (REQ-22); users dismissing or acting on reports they cannot see (REQ-32).</p></div>
+        <div class="ad-field"><span class="lbl rule">Rule</span><p><code>dismissWaveReport</code> accepts owner-only for declared clients and keeps the facilitator+ gate for old clients (the forge keeps it during transition). Both gates upgrade their freeze check to the V2 predicate for declared clients (AD-3): dismissal and bans reject <code>freezeMode='FROZEN'</code> waves too, closing the legacy date-window-only gap; old clients keep the date-only gate. <code>banUserFromWave</code> follows the same owner-only shift for declared clients; the UX companion (final) keeps the ban action — moderation is Dismiss / Remove from wave / Ban from wave, owner-only, held distinct from the automatic posting ban. <code>listWaveAbuseReports</code> excludes <code>informational</code> reports for all clients. Dismissal never deletes a report (INV-7).</p></div>
+        <div class="ad-field"><span class="lbl why">Why</span><p>Facilitator dies with REQ-22; the owner is the moderation authority, matching the UX companion's owner-only moderation direction.</p></div>
+        <p class="verified">Verified against INV-7, REQ-31, REQ-32.</p>
+      </div>
+    </details>
+
+    <details class="ad" id="ad-12">
+      <summary><span class="ad-id">AD-12</span><span class="ad-title">Auto-wave actions are rejected for declared clients</span></summary>
+      <div class="ad-body">
+        <div class="ad-field"><span class="lbl binds">Binds</span><p><code>updateWave</code>, <code>deleteWave</code>, <code>mergeWaves</code>, <code>assignFacilitator</code>, <code>removeFacilitator</code>, <code>removeUserFromWave</code>, <code>banUserFromWave</code>, <code>createWaveInvite</code>, <code>revokeWaveInvite</code>, <code>joinOpenWave</code>, <code>joinWaveByInvite</code>, <code>removePhotoFromWave</code>, <code>addPhotoToWaves</code> targets — for <code>isAutoWave</code> waves.</p></div>
+        <div class="ad-field"><span class="lbl prevents">Prevents</span><p>User mutation of system-controlled auto waves (REQ-14); ownership transfer (REQ-17); non-owner membership on auto waves (INV-8).</p></div>
+        <div class="ad-field"><span class="lbl rule">Rule</span><p>When a declared client issues a user-initiated action against an <code>isAutoWave</code> wave, the backend rejects it. Cloning (<code>cloneWave</code>) is the sole exception. Capture-time assignment (<code>assignPhotoToAutoWave</code>) attaches photos to the pinned auto wave through the system path and is not a user wave-action. Old clients keep legacy behavior (they cannot distinguish auto waves). Auto waves hold only their owner (INV-8): invites, joins, and member management are rejected for auto waves. For <code>banUserFromWave</code> the auto-wave case is moot: auto waves hold only their owner and a ban requires a non-owner target, so the guard never has a target to fire on.</p></div>
+        <div class="ad-field"><span class="lbl why">Why</span><p>REQ-14 makes auto waves immutable to user actions except cloning; the marker (AD-2) makes the check possible for declared clients.</p></div>
+        <p class="verified">Verified against INV-8, REQ-14, REQ-17, REQ-19.</p>
+      </div>
+    </details>
+
+    <details class="ad" id="ad-13">
+      <summary><span class="ad-id">AD-13</span><span class="ad-title">Cloning shares photo rows and snapshots membership</span><span class="chip confirm">confirmed 2027-01-01</span></summary>
+      <div class="ad-body">
+        <div class="ad-field"><span class="lbl binds">Binds</span><p><code>cloneWave</code>.</p></div>
+        <div class="ad-field"><span class="lbl prevents">Prevents</span><p>Photo-record duplication (the forge rejects copying photo records); a frozen source blocking rescue.</p></div>
+        <div class="ad-field"><span class="lbl rule">Rule</span><p><code>cloneWave(waveUuid, uuid)</code> requires ownership of the source and works whether the source is frozen or not. It creates a new non-auto wave owned by the caller, referencing the <b>same</b> <code>Photo</code> rows (a <code>WavePhotos</code> membership snapshot at clone time — later source changes do not propagate), inheriting the source's geo bounds (<code>location/radius/groupingLevel/anchors</code>; the owner may toggle them off per REQ-20), <code>open=false</code>, and name <code>"&lt;source&gt; (clone)"</code>. When the source auto wave freezes, the cloned photos seal everywhere through their shared frozen membership (REQ-16) while the clone stays curatable — photos may still be added to and removed from the unfrozen clone (REQ-24). Cloning a non-auto owned wave is allowed (user confirmed 2027-01-01): the clone follows standard wave rules, and no invariant distinguishes cloning an auto source from a non-auto one.</p></div>
+        <div class="ad-field"><span class="lbl why">Why</span><p>Shared references keep one photo with one identity; the snapshot makes the clone a point-in-time copy. Cloning any owned wave (not just auto waves) — <b>user confirmed 2027-01-01</b>.</p></div>
+        <p class="verified">Verified against INV-4, REQ-15, REQ-16, REQ-17.</p>
+      </div>
+    </details>
+
+    <details class="ad" id="ad-14">
+      <summary><span class="ad-id">AD-14</span><span class="ad-title">deletePhoto multi-membership fix and creator check</span><span class="chip confirm">confirmed 2027-01-01</span></summary>
+      <div class="ad-body">
+        <div class="ad-field"><span class="lbl binds">Binds</span><p><code>deletePhoto</code> count update (all clients); the creator check (declared clients only).</p></div>
+        <div class="ad-field"><span class="lbl prevents">Prevents</span><p>Stale <code>photosCount</code> on every other membership after a delete; deletion of an unsealed photo by a non-creator on declared clients.</p></div>
+        <div class="ad-field"><span class="lbl rule">Rule</span><p>The backend fixes <code>deletePhoto</code> to update <code>photosCount</code> for <b>all</b> of the photo's wave memberships, not one (<code>LIMIT 1</code> → all). This is a correctness fix applied to all clients — it does not break the delete operation (INV-6). Declared clients additionally require the actor to be the photo's creator; old clients keep current behavior. <b>User confirmed 2027-01-01</b> — the forge flags the missing creator check and the epic is silent, so this decision extends the epic.</p></div>
+        <div class="ad-field"><span class="lbl why">Why</span><p>Multi-membership makes the one-wave count update incorrect; the creator check closes the forge-flagged gap without touching old clients.</p></div>
+        <p class="verified">Verified against INV-4, INV-6, REQ-23, REQ-25.</p>
+      </div>
+    </details>
+
+    <details class="ad" id="ad-15">
+      <summary><span class="ad-id">AD-15</span><span class="ad-title">The role model is two-role for new clients; facilitator remap is deferred</span></summary>
+      <div class="ad-body">
+        <div class="ad-field"><span class="lbl binds">Binds</span><p>Role interpretation in new-client paths; the <code>WaveUsers.role</code> values; Phase 2 remap.</p></div>
+        <div class="ad-field"><span class="lbl prevents">Prevents</span><p>Facilitator powers on new clients (REQ-22); a destructive role migration before rollout (REQ-37).</p></div>
+        <div class="ad-field"><span class="lbl rule">Rule</span><p>The database keeps <code>contributor/facilitator/owner</code> during transition. New clients implement a two-role model — owner and participant, where participant is the <code>contributor</code> value (the UI label is a UX decision). Facilitator powers cease for declared clients (dismissal and bans are owner-only, AD-11); old clients keep the facilitator gate. The facilitator→participant remap and code-reference removal are deferred to Phase 2. Auto waves are owner-only (AD-12).</p></div>
+        <div class="ad-field"><span class="lbl why">Why</span><p>REQ-22 defines the target role model; REQ-37 defers the destructive remap until after rollout.</p></div>
+        <p class="verified">Verified against INV-8, REQ-22, REQ-37.</p>
+      </div>
+    </details>
+
+    <details class="ad" id="ad-16">
+      <summary><span class="ad-id">AD-16</span><span class="ad-title">Frozen non-auto waves bind joins, invites, and member edits for declared clients</span><span class="chip confirm">confirmed 2027-01-01</span></summary>
+      <div class="ad-body">
+        <div class="ad-field"><span class="lbl binds">Binds</span><p><code>joinOpenWave</code>, <code>joinWaveByInvite</code>, <code>createWaveInvite</code>, <code>revokeWaveInvite</code>, <code>removeUserFromWave</code>, and <code>updateWave</code> field edits on declared clients; the V2 freeze predicate (AD-3) replaces the legacy date-only gate on these paths.</p></div>
+        <div class="ad-field"><span class="lbl prevents">Prevents</span><p>REQ-18 violations through paths the live code never gated — joining a frozen wave, inviting into one, editing or pruning members while it is frozen; story builders guessing at the non-photo freeze surface.</p></div>
+        <div class="ad-field"><span class="lbl rule">Rule</span><p>When a declared client targets a frozen non-auto wave (V2, AD-3), the backend rejects join, invite create/revoke, and member removal. <code>updateWave</code> accepts only the unfreeze transition; every field edit (including the REQ-20 geo toggle) waits for the REQ-19 rescue window, which closes on re-freeze. Auto waves are unaffected — AD-12 already rejects every user action on them. Old clients keep today's behavior (none of these operations is on INV-6's protected list).</p></div>
+        <div class="ad-field"><span class="lbl why">Why</span><p>REQ-18 makes a frozen wave immutable for all actions, owner included; REQ-19's rescue framing (unfreeze → edit → re-freeze) only holds if frozen blocks the edit surface. The live code gates none of these paths (verified: <code>update.ts</code> computes <code>isFrozen</code> for the return value only; join/invite have no freeze gate), so this is genuinely new behavior — version-gated like every other new rule.</p></div>
+        <p class="verified">Verified against INV-6, INV-8 (auto-wave side, via AD-12), REQ-18, REQ-19, REQ-20. <b>User confirmed 2027-01-01</b> ("frozen is frozen for everything, even for join/invite/member-removal/owner-edits") — Open question 6 resolved; the six affected contract entries are settled, no longer provisional.</p>
+      </div>
+    </details>
+  </section>
+
+  <div class="divider" aria-hidden="true"><svg><use href="#wavesym"/></svg></div>
+
+  <section id="stack">
+    <p class="kicker">08 · stack · spine impact · deferred</p>
+    <h2>Stack, spine impact, and deferred work</h2>
+    <div class="grid2">
+      <div class="card">
+        <h3>Stack</h3>
+        <p style="font-size:13.5px;margin:0">No new pinned dependencies. The epic is built entirely on the shipped stack: Postgres + Sequelize migrations, AppSync/Lambda resolvers, Expo SDK 58 / React Native / Apollo / Jotai. (<code>contract.yaml</code> and the schema changes add no runtime dependency.)</p>
+      </div>
+      <div class="card">
+        <h3>Parent spine</h3>
+        <p style="font-size:13.5px;margin:0">None — this is a standalone epic, so there is no <code>arch-spine</code> Contract index to register and no parent AD-n to amend.</p>
+      </div>
+    </div>
+    <div class="grid2" style="margin-top:14px">
+      <div class="card">
+        <h3>Deferred to Phase 2 (post-rollout backlog, not epic stories)</h3>
+        <ul class="tight">
+          <li>Facilitator→participant role remap and removal of <code>assignFacilitator</code>/<code>removeFacilitator</code>, WaveMembers UI, <code>removePhoto.ts</code>/<code>dismissWaveReport.ts</code> facilitator branches, and comment-gate exemptions.</li>
+          <li>Freeze-exemption removal (owner delete/comment exemptions die for all clients once old clients are gone).</li>
+          <li>Legacy auto-wave marker backfill + legacy freeze-semantics migration.</li>
+          <li>Retirement of the version-gate old-path branches (<code>clientProtocol</code>-absent code paths).</li>
+          <li><code>AbuseReports_archive</code> disposition decision.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>Deferred to the dev agent (per-story build detail)</h3>
+        <ul class="tight">
+          <li>Exact <code>getArgs</code>/resolver wiring per branching mutation; the <code>_isWaveFrozenV2</code>/<code>_isPhotoSealed</code> helper placement.</li>
+          <li>The auto-wave find-or-create refactor shared between <code>assignPhotoToAutoWave</code> and <code>autoGroupPhotosIntoWaves</code> (including the V2-frozen filter in the batch).</li>
+          <li>Picker component build against <code>listPickerWaves</code> (the UX companion owns the surface design).</li>
+          <li>Queue-item shape migration and the legacy single-<code>waveUuid</code> reader.</li>
+          <li><code>WaveCard</code>/status-chip rendering (token work gated by <code>npm run audit:theme</code>).</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <div class="divider" aria-hidden="true"><svg><use href="#wavesym"/></svg></div>
+
+  <section id="open">
+    <p class="kicker">09 · open questions</p>
+    <h2>Open questions</h2>
+
+    <h3 style="margin-top:14px">Resolved — user confirmed 2027-01-01 (locked into contract.yaml)</h3>
+    <div class="grid2">
+      <div class="card oq"><b>1 · Client declaration value (AD-1)</b><p style="font-size:13px;margin:4px 0 0">Bundle-scoped protocol marker (e.g. <code>"2"</code>); deviation from the forge's <code>appVersion</code> wording accepted.</p></div>
+      <div class="card oq"><b>2 · deletePhoto creator check (AD-14)</b><p style="font-size:13px;margin:4px 0 0">In scope; declared clients require actor = photo creator; old clients unchanged.</p></div>
+      <div class="card oq"><b>3 · Report model (AD-9/10/13)</b><p style="font-size:13px;margin:4px 0 0">(a) public count pending-only; (b) info-only permanent (evaluated at insert); (c) dedupe archives duplicates (INV-7 safe); (d) <code>listWaves</code> re-sorts by <code>lastActivityAt</code> for all clients; (f) cloning any owned wave allowed.</p></div>
+      <div class="card oq"><b>4 · Capture-time grouping level (AD-6)</b><p style="font-size:13px;margin:4px 0 0">The user's auto-group setting sent by the client, default <code>CITY</code>.</p></div>
+    </div>
+
+    <h3 style="margin-top:18px">Resolved — UX companion (final), user decision</h3>
+    <div class="card oq">
+      <b>3(e) — Ban-action availability (AD-11)</b>
+      <p style="font-size:13px;margin:4px 0 0">The new app's moderation UI <b>keeps</b> "ban user from wave": owner-only moderation is Dismiss · Remove from wave · Ban from wave, held distinct from the automatic posting ban. The backend owner-only gate for declared clients stands as designed; nothing in the contract changes.</p>
+    </div>
+
+    <h3 style="margin-top:18px">Resolved — user confirmed at the finalize read (2027-01-01)</h3>
+    <div class="grid2">
+      <div class="card oq"><b>6 — AD-16's non-photo freeze surface</b><p style="font-size:13px;margin:4px 0 0">Confirmed: "frozen is frozen for everything, even for join/invite/member-removal/owner-edits." The declared-client freeze gates stand as designed; the six affected <code>changedMutations</code> entries in <code>contract.yaml</code> are settled, no longer provisional.</p></div>
+      <div class="card oq"><b>WaveDetail capture gate</b><p style="font-size:13px;margin:4px 0 0"><code>WaveDetail</code> shows the same picker as the main feed; the capture button is disabled unless the viewed wave is unfrozen AND pinned (frozen → owner unfreeze; unpinned → pin via the picker). Refines the UX companion's <code>!isFrozen</code> footer gate (<a href="#ad-7">AD-7</a>).</p></div>
+    </div>
+
+    <h3 style="margin-top:18px">Still open</h3>
+    <div class="card oq open">
+      <b>5 — Epic OKRs</b>
+      <p style="font-size:13px;margin:4px 0 0">The input carries no numeric <code>OKR-N</code>; <code>Done when</code> checks stand as interim measures. Owner: user. Revisit: when the epic ticket gains numeric OKR targets, re-verify the AD-n bounds against them (none of the 16 decisions depends on a numeric bound today).</p>
+    </div>
+
+    <p class="lede" style="margin-top:16px">Cross-references to the UX companion (surfaced, not blocking this design): picker shape + count semantics, sealed-photo language, frozen-wave capture, and moderation ownership are resolved in the UX companion (final); its answers feed the app stories and change no backend contract above.</p>
+  </section>
+
+  <footer>
+    Projection of <code>arch-epic-multi-wave-capture.md</code> + <code>contract.yaml</code> (status: final, updated 2027-01-01).
+    Single self-contained file — no external resources. AD-n chips link to in-page decision cards; REQ-n/INV-n definitions live in the epic ticket.
+  </footer>
+</main>
+
+<script>
+(function(){
+  "use strict";
+
+  var root = document.documentElement;
+  var btn = document.getElementById('themeToggle');
+  function setTheme(dark){
+    root.classList.toggle('dark', dark);
+    btn.textContent = dark ? 'Light mode' : 'Dark mode';
+    try { localStorage.setItem('wisaw-arch-theme', dark ? 'dark' : 'light'); } catch(e){}
+  }
+  var saved = null;
+  try { saved = localStorage.getItem('wisaw-arch-theme'); } catch(e){}
+  setTheme(saved === 'dark');
+  btn.addEventListener('click', function(){ setTheme(!root.classList.contains('dark')); });
+
+  var navLinks = Array.prototype.slice.call(document.querySelectorAll('#nav a'));
+  var sections = navLinks.map(function(a){ return document.querySelector(a.getAttribute('href')); });
+  if ('IntersectionObserver' in window) {
+    var io = new IntersectionObserver(function(){
+      var best = null;
+      sections.forEach(function(s){
+        if (!s) return;
+        var r = s.getBoundingClientRect();
+        if (r.top <= 90 && r.bottom > 90) best = s.id;
+      });
+      navLinks.forEach(function(a){
+        a.classList.toggle('active', best !== null && a.getAttribute('href') === '#' + best);
+      });
+    }, { rootMargin: '-70px 0px 0px 0px', threshold: [0, 0.1, 0.5, 1] });
+    sections.forEach(function(s){ if (s) io.observe(s); });
+  }
+
+  function openTarget(){
+    var id = location.hash.replace('#','');
+    if (!id) return;
+    var el = document.getElementById(id);
+    if (el && el.tagName === 'DETAILS') { el.open = true; }
+  }
+  window.addEventListener('hashchange', openTarget);
+  openTarget();
+
+  var ads = Array.prototype.slice.call(document.querySelectorAll('details.ad'));
+  document.getElementById('expandAll').addEventListener('click', function(){ ads.forEach(function(d){ d.open = true; }); });
+  document.getElementById('collapseAll').addEventListener('click', function(){ ads.forEach(function(d){ d.open = false; }); });
+
+  var stepBtns = Array.prototype.slice.call(document.querySelectorAll('.step'));
+  var panels = Array.prototype.slice.call(document.querySelectorAll('.step-panel'));
+  function showStep(n){
+    stepBtns.forEach(function(b){ b.classList.toggle('active', b.dataset.step === String(n)); });
+    panels.forEach(function(p){ p.classList.toggle('active', p.dataset.panel === String(n)); });
+  }
+  stepBtns.forEach(function(b){ b.addEventListener('click', function(){ showStep(b.dataset.step); }); });
+
+  var rows = Array.prototype.slice.call(document.querySelectorAll('#mutTable tbody tr'));
+  var chips = Array.prototype.slice.call(document.querySelectorAll('.fchip'));
+  var search = document.getElementById('mutSearch');
+  var count = document.getElementById('mutCount');
+  var cat = 'all';
+  function apply(){
+    var q = (search.value || '').trim().toLowerCase();
+    var shown = 0;
+    rows.forEach(function(tr){
+      var okCat = cat === 'all' || (' ' + tr.dataset.cats + ' ').indexOf(' ' + cat + ' ') !== -1;
+      var okQ = !q || tr.dataset.search.indexOf(q) !== -1;
+      var vis = okCat && okQ;
+      tr.style.display = vis ? '' : 'none';
+      if (vis) shown++;
+    });
+    count.textContent = 'Showing ' + shown + ' of ' + rows.length + ' changed mutations';
+  }
+  chips.forEach(function(c){
+    c.addEventListener('click', function(){
+      chips.forEach(function(x){ x.classList.remove('active'); });
+      c.classList.add('active');
+      cat = c.dataset.cat;
+      apply();
+    });
+  });
+  search.addEventListener('input', apply);
+  apply();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,180 @@
+# _bmad-output/epic-multi-wave-capture/tickets/tickets.toml — DRAFT 2027-01-01 (Sofia), pending user approval.
+# Build order = table order. One ordered lane: 1 -> 2 -> {3, 4} (3 and 4 share no code once 1+2 land;
+# they are parallelizable but this builder runs them sequentially). ids are permanent, never reused.
+# Sourcing: arch-epic (AD-1..AD-16, contract.yaml) + ux-epic (DESIGN.md, EXPERIENCE.md, mockups/), both final.
+# No standalone migration/setup/go-live story: the Phase 1 additive migrations + clientProtocol injection
+# fold into entry 1 (earliest need, per expand-contract: atomic Phase 1 is safe — Winston verified all
+# steps additive/reversible, step 5 archives under INV-7). Production delivery folds into entry 4.
+# Post-rollout Phase 2 cleanup is deferred backlog (epic Decision 2027-01-01), not an entry.
+
+[[entry]]
+id = 1
+type = "story"
+title = "One capture posts to many waves"
+description = "A user captures once with waves pinned in a slide-up picker beside the capture button, and the photo lands in their pinned auto wave plus every pinned wave — while store-published clients lose nothing: the entire new rule set ships dormant behind a client-version declaration."
+verify = "Capture with two or more pinned waves lands the photo in the pinned auto wave and every pinned wave (all targets or none, idempotent under queue retry), creating the capture location's and season's auto wave when none exists; the picker appears beside the capture button on every capture-capable screen — on a wave detail screen only when the viewed wave is unfrozen and pinned — lists only unfrozen waves sorted by last activity, hides unpinned auto waves, shows the pinned auto wave top and non-toggleable, shows geo-ineligible rows with a concrete reason, and the badge shows the pinned-target count before the shot; non-member, frozen, and geo-out-of-bounds targets are rejected with a reason; unpinning a wave stops it receiving; moving cities or switching seasons unpins the old auto wave, returning before the freeze re-pins it, and an unpinned auto wave left past one month is frozen and rejects capture; the legacy manual batch still assigns each ungrouped legacy photo to its matching auto wave; posting bumps the wave's last-activity timestamp and wave lists re-sort by it; the Phase 1 migration set is additive-only — destructive steps (role remap, exemption removal, legacy freeze semantics) exist only in the deferred Phase 2 backlog; and a store-version build posts, deletes, comments, auto-groups, and establishes friends against the Phase 1 backend a human deployed to staging, with unchanged behavior."
+covers = ["REQ-01", "REQ-02", "REQ-03", "REQ-04", "REQ-05", "REQ-06", "REQ-07", "REQ-08", "REQ-09", "REQ-10", "REQ-11", "REQ-12", "REQ-13", "REQ-21", "REQ-33", "REQ-36", "REQ-37"]
+invariants = ["INV-1", "INV-2", "INV-3", "INV-6"]
+context = [
+  "src/components/PhotosListFooter/index.js",
+  "src/hooks/useCameraCapture.js",
+  "src/screens/PhotosList/upload/photoUploadService.js",
+  "src/screens/WaveDetail/index.js",
+  "src/screens/PhotoSelectionMode/index.js",
+  "src/utils/gatedMutationLink.js",
+  "src/utils/groupingStorage.js",
+  "../WiSaw.cdk/graphql/schema.graphql",
+  "../WiSaw.cdk/lambda-fns/index.ts",
+  "../WiSaw.cdk/migrations/20261210120000-create-device-join-grants.js",
+  "../WiSaw.cdk/lambda-fns/controllers/waves/addPhoto.ts",
+  "../WiSaw.cdk/lambda-fns/controllers/waves/listWaves.ts",
+  "../WiSaw.cdk/lambda-fns/controllers/waves/autoGroupPhotosIntoWaves.ts",
+  "../WiSaw.cdk/lambda-fns/controllers/waves/_updatePhotosCount.ts",
+  "_bmad-output/epic-multi-wave-capture/arch-epic-multi-wave-capture/arch-epic-multi-wave-capture.md",
+  "_bmad-output/epic-multi-wave-capture/arch-epic-multi-wave-capture/contract.yaml",
+  "_bmad-output/epic-multi-wave-capture/ux-epic-multi-wave-capture/DESIGN.md",
+  "_bmad-output/epic-multi-wave-capture/ux-epic-multi-wave-capture/EXPERIENCE.md",
+  "_bmad-output/epic-multi-wave-capture/ux-epic-multi-wave-capture/mockups/key-capture-picker.html",
+]
+references = [
+  "architecture — _bmad-output/epic-multi-wave-capture/arch-epic-multi-wave-capture/arch-epic-multi-wave-capture.md (AD-1, AD-2, AD-5, AD-6, AD-7, AD-8, AD-9; Phase 1 migrations 1-9; Verification gates)",
+  "architecture — _bmad-output/epic-multi-wave-capture/arch-epic-multi-wave-capture/contract.yaml (rules, schemaAdditions, newMutations addPhotoToWaves/assignPhotoToAutoWave, newQueries listPickerWaves, migrationSequence, rollout)",
+  "design — _bmad-output/epic-multi-wave-capture/ux-epic-multi-wave-capture/DESIGN.md#components",
+  "design — _bmad-output/epic-multi-wave-capture/ux-epic-multi-wave-capture/EXPERIENCE.md#component-patterns",
+  "design — _bmad-output/epic-multi-wave-capture/ux-epic-multi-wave-capture/EXPERIENCE.md#key-flows",
+  "design — _bmad-output/epic-multi-wave-capture/ux-epic-multi-wave-capture/EXPERIENCE.md#state-patterns",
+  "design — _bmad-output/epic-multi-wave-capture/ux-epic-multi-wave-capture/mockups/key-capture-picker.html",
+]
+after = []
+hitl = true # a person deploys the Phase 1 backend to staging and runs the old-client smoke on a store-version build
+risk = "high"
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "Frozen photos are forever"
+description = "A photo in any frozen wave is immutable for everyone in every view — no deletion, no comments, posted or removed — yet stays curatable in unfrozen waves, and a non-auto wave's owner can rescue it by unfreezing so members can remove, then re-freeze."
+verify = "A declared client cannot delete a photo, post a comment, or delete a comment on any photo belonging to any frozen wave, from any screen, owner exemption included; the same photo can still be added to and removed from unfrozen waves and stays publicly visible in the global feed; comment posts, comment deletions, and wave removals bump the wave's last-activity timestamp; a frozen non-auto wave's owner unfreezes, members remove photos, and re-freezing re-seals everything, and only the wave's owner can toggle its geo bounds, with every field edit on a frozen wave — geo toggle included — waiting for the rescue window; auto waves can never be unfrozen or edited; delete and remove appear as distinct operations with distinct labels and confirms; no in-application path deletes a sealed photo."
+covers = ["REQ-14", "REQ-18", "REQ-19", "REQ-20", "REQ-23", "REQ-24", "REQ-25", "REQ-33"]
+invariants = ["INV-4", "INV-5"]
+context = [
+  "../WiSaw.cdk/lambda-fns/controllers/photos/delete.ts",
+  "../WiSaw.cdk/lambda-fns/controllers/comments/create.ts",
+  "../WiSaw.cdk/lambda-fns/controllers/comments/delete.ts",
+  "../WiSaw.cdk/lambda-fns/controllers/waves/removePhoto.ts",
+  "../WiSaw.cdk/lambda-fns/controllers/waves/update.ts",
+  "../WiSaw.cdk/lambda-fns/controllers/waves/_isPhotoInFrozenWave.ts",
+  "../WiSaw.cdk/lambda-fns/controllers/waves/_isPhotoInFrozenWaveForUser.ts",
+  "../WiSaw.cdk/lambda-fns/controllers/waves/_isWaveFrozen.ts",
+  "src/components/Photo/index.js",
+  "src/components/PhotoActionButtons/index.js",
+  "src/screens/WaveDetail/index.js",
+  "_bmad-output/epic-multi-wave-capture/arch-epic-multi-wave-capture/arch-epic-multi-wave-capture.md",
+  "_bmad-output/epic-multi-wave-capture/arch-epic-multi-wave-capture/contract.yaml",
+  "_bmad-output/epic-multi-wave-capture/ux-epic-multi-wave-capture/DESIGN.md",
+  "_bmad-output/epic-multi-wave-capture/ux-epic-multi-wave-capture/EXPERIENCE.md",
+  "_bmad-output/epic-multi-wave-capture/ux-epic-multi-wave-capture/mockups/key-photo-actions.html",
+  "_bmad-output/epic-multi-wave-capture/ux-epic-multi-wave-capture/mockups/key-wave-detail-frozen.html",
+]
+references = [
+  "architecture — _bmad-output/epic-multi-wave-capture/arch-epic-multi-wave-capture/arch-epic-multi-wave-capture.md (AD-3, AD-4, AD-14, AD-16; seal enforcement + unfreeze rescue)",
+  "architecture — _bmad-output/epic-multi-wave-capture/arch-epic-multi-wave-capture/contract.yaml (rules.sealPredicate, changedMutations deletePhoto/createComment/deleteComment/removePhotoFromWave/updateWave)",
+  "design — _bmad-output/epic-multi-wave-capture/ux-epic-multi-wave-capture/DESIGN.md#components",
+  "design — _bmad-output/epic-multi-wave-capture/ux-epic-multi-wave-capture/EXPERIENCE.md#component-patterns",
+  "design — _bmad-output/epic-multi-wave-capture/ux-epic-multi-wave-capture/EXPERIENCE.md#key-flows",
+  "design — _bmad-output/epic-multi-wave-capture/ux-epic-multi-wave-capture/EXPERIENCE.md#state-patterns",
+  "design — _bmad-output/epic-multi-wave-capture/ux-epic-multi-wave-capture/mockups/key-photo-actions.html",
+  "design — _bmad-output/epic-multi-wave-capture/ux-epic-multi-wave-capture/mockups/key-wave-detail-frozen.html",
+]
+after = [1]
+hitl = true # a person deploys the branch to staging for verification
+risk = "medium"
+refine = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "Auto waves guard themselves — and clone out"
+description = "An auto wave rejects every user-initiated action from anyone including its owner — edits, deletion, merges, joins, invites, role and member changes — while cloning it produces a normal shareable wave referencing the same photos, and every wave list shows all waves with one derived status."
+verify = "A declared client is rejected on every user action against an auto wave (update, delete, merge, join, invite create/revoke, facilitator assign/remove, member removal, addPhotoToWave) and frozen non-auto waves reject joins, invites, and member edits; cloning an owned wave (frozen or not) creates a non-auto wave sharing the same Photo rows with membership snapshotted at clone time, and the clone's photos seal with the source when it freezes while the clone stays curatable; ownership never transfers; the management list shows every wave regardless of status as cards with a horizontal photo strip and one derived status — class marker plus exactly one of frozen/pinned/unpinned — sorted by last activity; the members surface shows only owner and participant; the waves detail screen stays conceptually unchanged."
+covers = ["REQ-10", "REQ-14", "REQ-15", "REQ-16", "REQ-17", "REQ-18", "REQ-22", "REQ-34", "REQ-35"]
+invariants = ["INV-8"]
+context = [
+  "../WiSaw.cdk/lambda-fns/controllers/waves/delete.ts",
+  "../WiSaw.cdk/lambda-fns/controllers/waves/mergeWaves.ts",
+  "../WiSaw.cdk/lambda-fns/controllers/waves/joinOpenWave.ts",
+  "../WiSaw.cdk/lambda-fns/controllers/waves/joinWaveByInvite.ts",
+  "../WiSaw.cdk/lambda-fns/controllers/waves/createWaveInvite.ts",
+  "../WiSaw.cdk/lambda-fns/controllers/waves/revokeWaveInvite.ts",
+  "../WiSaw.cdk/lambda-fns/controllers/waves/assignFacilitator.ts",
+  "../WiSaw.cdk/lambda-fns/controllers/waves/removeFacilitator.ts",
+  "../WiSaw.cdk/lambda-fns/controllers/waves/removeUserFromWave.ts",
+  "../WiSaw.cdk/lambda-fns/controllers/waves/addPhoto.ts",
+  "../WiSaw.cdk/lambda-fns/controllers/waves/listWaves.ts",
+  "src/screens/WavesHub/index.js",
+  "src/screens/WaveDetail/index.js",
+  "src/screens/WaveMembers/index.js",
+  "src/components/WaveCard/index.js",
+  "src/components/WavePhotoStrip/index.js",
+  "_bmad-output/epic-multi-wave-capture/arch-epic-multi-wave-capture/arch-epic-multi-wave-capture.md",
+  "_bmad-output/epic-multi-wave-capture/arch-epic-multi-wave-capture/contract.yaml",
+  "_bmad-output/epic-multi-wave-capture/ux-epic-multi-wave-capture/DESIGN.md",
+  "_bmad-output/epic-multi-wave-capture/ux-epic-multi-wave-capture/EXPERIENCE.md",
+  "_bmad-output/epic-multi-wave-capture/ux-epic-multi-wave-capture/mockups/key-waves-list.html",
+  "_bmad-output/epic-multi-wave-capture/ux-epic-multi-wave-capture/mockups/key-wave-detail-frozen.html",
+]
+references = [
+  "architecture — _bmad-output/epic-multi-wave-capture/arch-epic-multi-wave-capture/arch-epic-multi-wave-capture.md (AD-2, AD-12, AD-13, AD-15, AD-16 guard side; clone mechanics)",
+  "architecture — _bmad-output/epic-multi-wave-capture/arch-epic-multi-wave-capture/contract.yaml (newMutations cloneWave, changedMutations guard set, changedQueries listWaves)",
+  "design — _bmad-output/epic-multi-wave-capture/ux-epic-multi-wave-capture/DESIGN.md#components",
+  "design — _bmad-output/epic-multi-wave-capture/ux-epic-multi-wave-capture/EXPERIENCE.md#information-architecture",
+  "design — _bmad-output/epic-multi-wave-capture/ux-epic-multi-wave-capture/EXPERIENCE.md#component-patterns",
+  "design — _bmad-output/epic-multi-wave-capture/ux-epic-multi-wave-capture/mockups/key-waves-list.html",
+  "design — _bmad-output/epic-multi-wave-capture/ux-epic-multi-wave-capture/mockups/key-wave-detail-frozen.html",
+]
+after = [1, 2]
+hitl = true # a person deploys the branch to staging for verification
+risk = "medium"
+refine = true
+
+[[entry]]
+id = 4
+type = "story"
+title = "Reports keep the corpus honest"
+description = "Every user sees a photo's abuse-report count and can report it once — a required reason on a wave, none on the global feed — and more than three reports against a user's photos in ten days blocks their new posts everywhere until the reports age out. Owners dismiss or ban; reports on frozen-wave photos are recorded, hidden, and ban-neutral."
+verify = "A second report by the same user on the same photo is deduplicated with the first preserved; wave-scoped reports require a non-empty reason and global-feed reports need none; the public count shows for every user at all times; a declared client holding more than three pending reports against their photos in the last ten days is rejected from creating photos in every context, and the ban lifts as reports age out without any stored ban state; dismissed reports stay listed, never count, and are never deleted; reports on photos in frozen waves are recorded informational — hidden from every user surface, counted in neither the public count nor the ban; the moderation surface is owner-only: dismiss, remove from wave, ban from wave; the automatic posting ban presents as a dimmed capture button with an info message on tap while commenting, removing, and picker browsing stay unaffected; a human deploys the final backend so all new rules ship dormant and the old-client smoke passes against production."
+covers = ["REQ-26", "REQ-27", "REQ-28", "REQ-29", "REQ-30", "REQ-31", "REQ-32"]
+invariants = ["INV-7"]
+context = [
+  "../WiSaw.cdk/lambda-fns/controllers/photos/create.ts",
+  "../WiSaw.cdk/lambda-fns/controllers/waves/reportWavePhoto.ts",
+  "../WiSaw.cdk/lambda-fns/controllers/abuseReports/create.ts",
+  "../WiSaw.cdk/lambda-fns/controllers/waves/dismissWaveReport.ts",
+  "../WiSaw.cdk/lambda-fns/controllers/waves/banUserFromWave.ts",
+  "../WiSaw.cdk/lambda-fns/controllers/waves/listWaveAbuseReports.ts",
+  "src/components/Photo/reducer.js",
+  "src/components/PhotoActionButtons/index.js",
+  "src/hooks/usePhotoActions.js",
+  "src/screens/WaveModeration/index.js",
+  "src/components/PhotosListFooter/index.js",
+  "_bmad-output/epic-multi-wave-capture/arch-epic-multi-wave-capture/arch-epic-multi-wave-capture.md",
+  "_bmad-output/epic-multi-wave-capture/arch-epic-multi-wave-capture/contract.yaml",
+  "_bmad-output/epic-multi-wave-capture/ux-epic-multi-wave-capture/DESIGN.md",
+  "_bmad-output/epic-multi-wave-capture/ux-epic-multi-wave-capture/EXPERIENCE.md",
+  "_bmad-output/epic-multi-wave-capture/ux-epic-multi-wave-capture/mockups/key-photo-actions.html",
+  "_bmad-output/epic-multi-wave-capture/ux-epic-multi-wave-capture/mockups/key-moderation.html",
+]
+references = [
+  "architecture — _bmad-output/epic-multi-wave-capture/arch-epic-multi-wave-capture/arch-epic-multi-wave-capture.md (AD-10, AD-11; Report -> seal -> ban flow)",
+  "architecture — _bmad-output/epic-multi-wave-capture/arch-epic-multi-wave-capture/contract.yaml (abuseModel, changedMutations createPhoto/reportWavePhoto/createAbuseReport/dismissWaveReport/banUserFromWave, changedQueries listWaveAbuseReports)",
+  "design — _bmad-output/epic-multi-wave-capture/ux-epic-multi-wave-capture/DESIGN.md#components",
+  "design — _bmad-output/epic-multi-wave-capture/ux-epic-multi-wave-capture/EXPERIENCE.md#component-patterns",
+  "design — _bmad-output/epic-multi-wave-capture/ux-epic-multi-wave-capture/EXPERIENCE.md#key-flows",
+  "design — _bmad-output/epic-multi-wave-capture/ux-epic-multi-wave-capture/mockups/key-photo-actions.html",
+  "design — _bmad-output/epic-multi-wave-capture/ux-epic-multi-wave-capture/mockups/key-moderation.html",
+]
+after = [1, 2]
+hitl = true # a person deploys the final backend and runs the production old-client smoke
+risk = "medium"
+refine = true

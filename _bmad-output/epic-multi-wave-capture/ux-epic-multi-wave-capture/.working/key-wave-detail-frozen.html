@@ -1,0 +1,238 @@
+<!--
+  Governing contracts:
+    EXPERIENCE.md#component-patterns (unfreeze/re-freeze, capture bar gating)
+    EXPERIENCE.md#state-patterns (blocked capture on frozen; keyframes — unfreeze rescue)
+    EXPERIENCE.md#key-flows (Flow 4 — owner rescues a frozen wave)
+    DESIGN.md#components (unfreeze/re-freeze, capture bar disabled)
+  Epic: REQ-18 (absolute freeze), REQ-19 (owner unfreeze rescue), REQ-14/17 (auto waves: no unfreeze).
+  User ruling 2027-01-01: screen structure unchanged; capture bar hides on frozen; owner gets Unfreeze/Re-freeze.
+  Tokens: real LIGHT_THEME / DARK_THEME values. Self-contained, zero external requests.
+-->
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>WiSaw — wave detail: frozen banner + unfreeze rescue</title>
+<style>
+  :root{
+    --brand:#EA5E3D;
+    --bg:#ffffff; --card:#FFFFFF; --surface:#FFFFFF;
+    --text:#555f61; --text2:rgba(85,95,97,0.7); --text-disabled:rgba(85,95,97,0.72);
+    --border:rgba(0,0,0,0.08); --card-border:rgba(0,0,0,0.06); --card-shadow:rgba(0,0,0,0.15);
+    --interactive-bg:rgba(234,94,61,0.05); --interactive-2:rgba(234,94,61,0.1);
+    --info:#1D4ED8; --info-bg:rgba(29,78,216,0.1);
+    --error:#C81E33; --success:#0B72A8;
+    --header:#f8f9fa; --shadow:rgba(0,0,0,0.25); --disabled-bg:rgba(85,95,97,0.05);
+  }
+  [data-theme="dark"]{
+    --bg:#121212; --card:#1E1E1E; --surface:#1A1A1A;
+    --text:#FFFFFF; --text2:rgba(255,255,255,0.7); --text-disabled:rgba(255,255,255,0.4);
+    --border:rgba(255,255,255,0.12); --card-border:rgba(255,255,255,0.12); --card-shadow:rgba(0,0,0,0.4);
+    --interactive-bg:#563027; --interactive-2:rgba(234,94,61,0.2);
+    --info:#60A5FA; --info-bg:rgba(96,165,250,0.18);
+    --error:#FF6B7D; --success:#5DD3FD;
+    --header:#1F1F1F; --shadow:rgba(0,0,0,0.3); --disabled-bg:rgba(255,255,255,0.05);
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+  body{margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    background:#e9EBEC; color:var(--text); display:flex; flex-direction:column; align-items:center; min-height:100vh; padding:16px;}
+  [data-theme="dark"] body{background:#000;}
+  .toolbar{display:flex; gap:8px; flex-wrap:wrap; justify-content:center; margin-bottom:14px; max-width:440px;}
+  .toolbar button{border:1px solid var(--border); background:var(--card); color:var(--text); border-radius:999px;
+    padding:7px 12px; font-size:12px; font-weight:600; cursor:pointer;}
+  .toolbar button.active{background:var(--brand); color:#fff; border-color:var(--brand);}
+  .phone{width:390px; max-width:100vw; height:780px; background:var(--bg); border-radius:44px; position:relative;
+    overflow:hidden; box-shadow:0 20px 60px rgba(0,0,0,0.3); border:10px solid #111;}
+  .screen{position:absolute; inset:0; display:flex; flex-direction:column; background:var(--bg);}
+  .app-header{height:80px; padding-top:34px; background:var(--header); border-bottom:1px solid var(--border);
+    display:flex; align-items:center; gap:10px; padding-left:16px; padding-right:12px; position:relative;}
+  .app-header .back{width:36px; height:36px; border-radius:18px; background:var(--interactive-bg); color:var(--brand);
+    border:none; display:flex; align-items:center; justify-content:center; cursor:pointer; flex-shrink:0;}
+  .app-header .htitle{flex:1; min-width:0;}
+  .app-header .htitle .nm{font-size:16px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+  .app-header .htitle .sub{font-size:11px; color:var(--text2); margin-top:1px;}
+  .app-header .menu-btn{width:38px; height:38px; border-radius:19px; background:var(--interactive-bg); color:var(--brand);
+    border:none; display:flex; align-items:center; justify-content:center; cursor:pointer; flex-shrink:0;}
+
+  /* frozen banner (shipped treatment, STATUS_INFO) */
+  .banner{display:flex; align-items:center; gap:10px; background:var(--info-bg); border-bottom:1px solid var(--info);
+    padding:11px 16px;}
+  .banner .ic{color:var(--info); flex-shrink:0;}
+  .banner .tx{flex:1; font-size:13px; line-height:1.4; color:var(--text);}
+  .banner .unfreeze{background:var(--info); color:#fff; border:none; border-radius:9px; padding:8px 12px;
+    font-size:12px; font-weight:700; cursor:pointer; white-space:nowrap; min-height:36px;}
+
+  .feed{flex:1; overflow:auto; padding:12px; display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px; align-content:start;}
+  .ph{border-radius:10px; height:110px; background:linear-gradient(135deg,var(--interactive-2),var(--disabled-bg));}
+  .ph.tall{height:150px;}
+  .feed-empty{grid-column:1/-1; text-align:center; color:var(--text2); font-size:13px; padding:40px 20px;}
+
+  /* capture bar — hidden when frozen */
+  .capture-bar{height:90px; background:var(--card); border-top:1px solid var(--border); box-shadow:0 -2px 8px var(--shadow);
+    display:flex; align-items:center; justify-content:center; gap:24px; position:relative;}
+  .capture-bar.hidden{display:none;}
+  .nav-btn{position:absolute; left:20px; width:50px; height:50px; border-radius:25px; background:var(--interactive-bg);
+    display:flex; align-items:center; justify-content:center; color:var(--brand); border:none; cursor:pointer;}
+  .video-btn{width:60px; height:60px; border-radius:30px; background:var(--error); color:#fff; border:none;
+    display:flex; align-items:center; justify-content:center; cursor:pointer;}
+  .capture-wrap{position:relative;}
+  .capture-btn{width:70px; height:70px; border-radius:35px; background:var(--brand); color:#fff; border:3px solid var(--bg);
+    display:flex; align-items:center; justify-content:center; cursor:pointer; box-shadow:0 6px 12px rgba(234,94,61,0.4);}
+  .count-badge{position:absolute; top:-2px; right:-2px; min-width:24px; height:24px; border-radius:12px; background:var(--surface);
+    color:var(--brand); border:1.5px solid var(--brand); font-size:12px; font-weight:800; display:flex; align-items:center;
+    justify-content:center; padding:0 5px;}
+  .picker-trigger{width:60px; height:60px; border-radius:30px; background:var(--interactive-bg); color:var(--brand);
+    border:none; display:flex; align-items:center; justify-content:center; cursor:pointer;}
+
+  /* header menu dropdown */
+  .menu-pop{position:absolute; top:74px; right:12px; background:var(--card); border:1px solid var(--border); border-radius:14px;
+    box-shadow:0 8px 30px rgba(0,0,0,0.25); min-width:220px; padding:6px; z-index:20; display:none;}
+  .menu-pop.show{display:block;}
+  .menu-item{display:flex; align-items:center; gap:10px; padding:11px 12px; border-radius:9px; font-size:14px; font-weight:600;
+    color:var(--text); cursor:pointer; border:none; background:none; width:100%; text-align:left; min-height:44px;}
+  .menu-item:hover{background:var(--disabled-bg);}
+  .menu-item svg{width:18px; height:18px; color:var(--text2); flex-shrink:0;}
+  .menu-item.danger{color:var(--error);} .menu-item.danger svg{color:var(--error);}
+  .menu-item .tag{margin-left:auto; font-size:10px; font-weight:700; color:var(--info); background:var(--info-bg); padding:2px 6px; border-radius:6px;}
+  .menu-sep{height:1px; background:var(--border); margin:5px 8px;}
+
+  .toast{position:absolute; left:50%; bottom:110px; transform:translateX(-50%) translateY(20px); background:var(--text);
+    color:var(--bg); padding:11px 16px; border-radius:12px; font-size:13px; font-weight:600; opacity:0; pointer-events:none;
+    transition:opacity .2s, transform .2s; white-space:nowrap; box-shadow:0 4px 12px rgba(0,0,0,0.3); z-index:30;}
+  [data-theme="dark"] .toast{background:#fff; color:#111;}
+  .toast.show{opacity:1; transform:translateX(-50%) translateY(0);}
+  .caption{max-width:440px; font-size:12px; color:#555f61; margin-top:14px; line-height:1.5; text-align:center;}
+</style>
+</head>
+<body>
+  <div class="toolbar">
+    <button data-state="frozen-owner" class="active">Frozen · owner</button>
+    <button data-state="frozen-participant">Frozen · participant</button>
+    <button data-state="unfrozen">Unfrozen</button>
+    <button id="themeBtn">🌙 Dark</button>
+  </div>
+
+  <div class="phone">
+    <div class="screen">
+      <div class="app-header">
+        <button class="back" aria-label="Back">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M15 6l-6 6 6 6"/></svg>
+        </button>
+        <div class="htitle">
+          <div class="nm" id="waveName">Archive 2026</div>
+          <div class="sub" id="waveSub">You're the owner · frozen</div>
+        </div>
+        <button class="menu-btn" id="menuBtn" aria-label="Wave menu" aria-haspopup="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg>
+        </button>
+      </div>
+
+      <div class="banner" id="banner" style="display:none;">
+        <span class="ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2v20M4 5l16 14M20 5L4 19"/></svg></span>
+        <span class="tx">This wave is frozen — no new photos, edits, or deletions allowed.</span>
+        <button class="unfreeze" id="bannerUnfreeze" style="display:none;">Unfreeze wave</button>
+      </div>
+
+      <div class="feed" id="feed"></div>
+
+      <div class="capture-bar" id="captureBar">
+        <button class="nav-btn" aria-label="Menu"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+        <button class="video-btn" aria-label="Record video"><svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M17 10.5V7a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3.5l4 3.5V7l-4 3.5z"/></svg></button>
+        <div class="capture-wrap">
+          <button class="capture-btn" id="captureBtn" aria-label="Take photo"><svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor"><path d="M9 3l-1.8 2H4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3.2L15 3H9zm3 5.5A4.5 4.5 0 1 1 7.5 13 4.5 4.5 0 0 1 12 8.5zm0 2A2.5 2.5 0 1 0 14.5 13 2.5 2.5 0 0 0 12 10.5z"/></svg></button>
+          <div class="count-badge">3</div>
+        </div>
+        <button class="picker-trigger" aria-label="Choose waves for this shot"><svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2c-3.5 5.2-6 7.4-6 10.4A6 6 0 0 0 18 12.4C18 9.4 15.5 7.2 12 2z" opacity=".9"/></svg></button>
+      </div>
+
+      <div class="menu-pop" id="menuPop"></div>
+      <div class="toast" id="toast"></div>
+    </div>
+  </div>
+
+  <div class="caption">
+    Wave detail — frozen banner + owner Unfreeze rescue (REQ-19). Capture bar is hidden on a frozen wave for everyone, owner included
+    (REQ-18). Unfreeze reopens the wave (banner clears, capture bar returns, members may remove photos) until the owner freezes again.
+    Auto waves never offer Unfreeze (REQ-14/17). Screen structure is otherwise unchanged (Decision 2027-01-01).
+  </div>
+
+<script>
+const I={
+  snow:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2v20M4 5l16 14M20 5L4 19"/></svg>',
+  unfreeze:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v6M12 3l-2.5 2.5M12 3l2.5 2.5"/><path d="M5 13a7 7 0 0 0 14 0"/></svg>',
+  freeze:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2v20M4 5l16 14M20 5L4 19"/></svg>',
+  edit:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20h4L19 9l-4-4L4 16v4z"/></svg>',
+  cog:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></svg>',
+  members:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="3"/><path d="M3 20a6 6 0 0 1 12 0M16 11a3 3 0 0 0 0-6M21 20a6 6 0 0 0-4-5.5"/></svg>',
+  shield:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6l8-3z"/></svg>',
+  flag:'<svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 3v18M6 4h11l-2 4 2 4H6"/></svg>',
+  share:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="6" cy="12" r="2.5"/><circle cx="17" cy="6" r="2.5"/><circle cx="17" cy="18" r="2.5"/><path d="M8 11l7-4M8 13l7 4"/></svg>',
+};
+let state='frozen-owner';
+
+function menuFor(){
+  const owner = state!=='frozen-participant';
+  const frozen = state!=='unfrozen';
+  const items=[];
+  if(frozen && owner){
+    items.push({label:'Unfreeze wave', icon:I.unfreeze, tag:'rescue', act:()=>{ setState('unfrozen'); toast('Wave unfrozen — members can remove photos until you freeze again'); }});
+    items.push('sep');
+  }
+  if(!frozen && owner){
+    items.push({label:'Freeze wave again', icon:I.freeze, act:()=>{ setState('frozen-owner'); toast('Wave frozen'); }});
+    items.push('sep');
+  }
+  if(owner){
+    items.push({label:'Edit wave', icon:I.edit});
+    items.push({label:'Wave settings', icon:I.cog});
+    items.push({label:'Manage members', icon:I.members});
+    items.push({label:'Moderation', icon:I.shield});
+  } else {
+    items.push({label:'Report content', icon:I.flag});
+    items.push({label:'Share wave', icon:I.share});
+  }
+  return items;
+}
+
+function renderMenu(){
+  const pop=document.getElementById('menuPop');
+  const items=menuFor();
+  pop.innerHTML = items.map((it,idx)=> it==='sep' ? '<div class="menu-sep"></div>' :
+    `<button class="menu-item" data-idx="${idx}">${it.icon}<span>${it.label}</span>${it.tag?`<span class="tag">${it.tag}</span>`:''}</button>`).join('');
+  pop.querySelectorAll('.menu-item').forEach(btn=>{
+    const it = items[parseInt(btn.dataset.idx,10)];
+    btn.addEventListener('click',()=>{ pop.classList.remove('show'); if(it&&it.act) it.act(); });
+  });
+}
+
+function render(){
+  const owner = state!=='frozen-participant';
+  const frozen = state!=='unfrozen';
+  document.getElementById('banner').style.display = frozen?'flex':'none';
+  document.getElementById('bannerUnfreeze').style.display = (frozen&&owner)?'inline-block':'none';
+  document.getElementById('captureBar').classList.toggle('hidden', frozen);
+  document.getElementById('waveSub').textContent = owner ? (frozen?"You're the owner · frozen":"You're the owner") : (frozen?"Participant · frozen":"Participant");
+  const feed=document.getElementById('feed');
+  feed.innerHTML = frozen
+    ? '<div class="ph"></div><div class="ph tall"></div><div class="ph"></div><div class="ph"></div><div class="ph tall"></div><div class="ph"></div>'
+    : '<div class="ph tall"></div><div class="ph"></div><div class="ph"></div><div class="ph"></div><div class="ph"></div><div class="ph tall"></div><div class="ph"></div><div class="ph"></div><div class="ph"></div>';
+  renderMenu();
+}
+
+function setState(s){ state=s; document.querySelectorAll('.toolbar button[data-state]').forEach(b=>b.classList.toggle('active',b.dataset.state===s)); document.getElementById('menuPop').classList.remove('show'); render(); }
+
+let toastTimer;
+function toast(m){ const t=document.getElementById('toast'); t.textContent=m; t.classList.add('show'); clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.classList.remove('show'),2200); }
+
+document.getElementById('menuBtn').addEventListener('click',(e)=>{ e.stopPropagation(); document.getElementById('menuPop').classList.toggle('show'); });
+document.addEventListener('click',(e)=>{ if(!e.target.closest('#menuPop') && !e.target.closest('#menuBtn')) document.getElementById('menuPop').classList.remove('show'); });
+document.getElementById('bannerUnfreeze').addEventListener('click',()=>{ setState('unfrozen'); toast('Wave unfrozen — members can remove photos until you freeze again'); });
+document.getElementById('captureBtn').addEventListener('click',()=>toast('Shot queued → 3 waves'));
+document.querySelectorAll('.toolbar button[data-state]').forEach(b=>b.addEventListener('click',()=>setState(b.dataset.state)));
+document.getElementById('themeBtn').addEventListener('click',()=>{ const r=document.documentElement; const dark=r.getAttribute('data-theme')==='dark';
+  r.setAttribute('data-theme',dark?'light':'dark'); document.getElementById('themeBtn').textContent=dark?'🌙 Dark':'☀️ Light'; });
+render();
+</script>
+</body>
+</html>

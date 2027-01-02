@@ -1,0 +1,242 @@
+<!--
+  Governing contracts:
+    EXPERIENCE.md#component-patterns (moderation row — owner actions, dismissed records persist, info-only hidden)
+    EXPERIENCE.md#key-flows (Flow 6 — owner moderates)
+    DESIGN.md#components (moderation row)
+  Epic: REQ-22 (facilitator dies, owner-only), REQ-31 (dismissal; records persist INV-7), REQ-32 (info-only hidden), REQ-23 (remove vs delete).
+  Manual "ban from wave" held distinct from the automatic posting ban (REQ-29/30).
+  Tokens: real LIGHT_THEME / DARK_THEME values. Self-contained, zero external requests.
+-->
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>WiSaw — owner moderation</title>
+<style>
+  :root{
+    --brand:#EA5E3D;
+    --bg:#ffffff; --card:#FFFFFF; --surface:#FFFFFF;
+    --text:#555f61; --text2:rgba(85,95,97,0.7); --text-disabled:rgba(85,95,97,0.72);
+    --border:rgba(0,0,0,0.08); --card-border:rgba(0,0,0,0.06); --card-shadow:rgba(0,0,0,0.12);
+    --interactive-bg:rgba(234,94,61,0.05); --interactive-2:rgba(234,94,61,0.1);
+    --info:#1D4ED8; --info-bg:rgba(29,78,216,0.1);
+    --error:#C81E33; --error-bg:rgba(200,30,51,0.12);
+    --success:#0B72A8; --success-bg:rgba(11,114,168,0.12); --caution:#C2410C;
+    --header:#f8f9fa; --shadow:rgba(0,0,0,0.25); --disabled-bg:rgba(85,95,97,0.05);
+  }
+  [data-theme="dark"]{
+    --bg:#121212; --card:#1E1E1E; --surface:#1A1A1A;
+    --text:#FFFFFF; --text2:rgba(255,255,255,0.7); --text-disabled:rgba(255,255,255,0.4);
+    --border:rgba(255,255,255,0.12); --card-border:rgba(255,255,255,0.12); --card-shadow:rgba(0,0,0,0.4);
+    --interactive-bg:#563027; --interactive-2:rgba(234,94,61,0.2);
+    --info:#60A5FA; --info-bg:rgba(96,165,250,0.18);
+    --error:#FF6B7D; --error-bg:rgba(255,107,125,0.2);
+    --success:#5DD3FD; --success-bg:rgba(93,211,253,0.2); --caution:#FFB84D;
+    --header:#1F1F1F; --shadow:rgba(0,0,0,0.3); --disabled-bg:rgba(255,255,255,0.05);
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+  body{margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    background:#e9EBEC; color:var(--text); display:flex; flex-direction:column; align-items:center; min-height:100vh; padding:16px;}
+  [data-theme="dark"] body{background:#000;}
+  .toolbar{display:flex; gap:8px; flex-wrap:wrap; justify-content:center; margin-bottom:14px; max-width:420px;}
+  .toolbar button{border:1px solid var(--border); background:var(--card); color:var(--text); border-radius:999px;
+    padding:7px 12px; font-size:12px; font-weight:600; cursor:pointer;}
+  .toolbar button.active{background:var(--brand); color:#fff; border-color:var(--brand);}
+  .phone{width:390px; max-width:100vw; height:780px; background:var(--bg); border-radius:44px; position:relative;
+    overflow:hidden; box-shadow:0 20px 60px rgba(0,0,0,0.3); border:10px solid #111;}
+  .screen{position:absolute; inset:0; display:flex; flex-direction:column; background:var(--bg);}
+  .app-header{height:80px; padding-top:34px; background:var(--header); border-bottom:1px solid var(--border);
+    display:flex; align-items:center; gap:10px; padding-left:16px; padding-right:16px;}
+  .app-header .back{width:36px; height:36px; border-radius:18px; background:var(--interactive-bg); color:var(--brand);
+    border:none; display:flex; align-items:center; justify-content:center; cursor:pointer; flex-shrink:0;}
+  .app-header .htitle{flex:1; min-width:0;}
+  .app-header .htitle .nm{font-size:16px; font-weight:700;}
+  .app-header .htitle .sub{font-size:11px; color:var(--text2); margin-top:1px;}
+  .owner-tag{font-size:10px; font-weight:700; color:var(--success); background:var(--success-bg); padding:3px 8px; border-radius:6px; text-transform:uppercase; letter-spacing:.3px;}
+
+  .list{flex:1; overflow:auto; padding:12px; display:flex; flex-direction:column; gap:10px;}
+  .report{display:flex; align-items:center; gap:12px; background:var(--card); border:1px solid var(--card-border);
+    border-radius:14px; padding:12px; box-shadow:0 1px 3px var(--card-shadow); cursor:pointer;}
+  .report.dismissed{opacity:.6;}
+  .r-ic{width:40px; height:40px; border-radius:20px; background:var(--error-bg); color:var(--error);
+    display:flex; align-items:center; justify-content:center; flex-shrink:0;}
+  .report.dismissed .r-ic{background:var(--success-bg); color:var(--success);}
+  .r-main{flex:1; min-width:0;}
+  .r-title{font-size:14px; font-weight:600; color:var(--text); display:flex; align-items:center; gap:6px;}
+  .r-title .pill{font-size:9px; font-weight:700; text-transform:uppercase; letter-spacing:.3px; padding:2px 6px; border-radius:5px;}
+  .r-title .pill.dismissed{color:var(--success); background:var(--success-bg);}
+  .r-meta{font-size:12px; color:var(--text2); margin-top:3px;}
+  .r-reason{font-size:12px; color:var(--text2); margin-top:4px; font-style:italic; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+  .r-dots{color:var(--text2); flex-shrink:0;}
+  .info-note{font-size:11px; color:var(--text2); text-align:center; padding:4px 16px 8px; line-height:1.4;}
+
+  .empty{flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:40px 30px; text-align:center;}
+  .empty .ic{color:var(--success); margin-bottom:14px;}
+  .empty .t{font-size:16px; font-weight:700; color:var(--text); margin-bottom:6px;}
+  .empty .s{font-size:13px; color:var(--text2); line-height:1.5;}
+
+  /* action sheet */
+  .backdrop{position:absolute; inset:0; background:rgba(0,0,0,0.5); opacity:0; pointer-events:none; transition:opacity .2s;}
+  .backdrop.show{opacity:1; pointer-events:auto;}
+  .sheet{position:absolute; left:0; right:0; bottom:0; background:var(--card); border-radius:20px 20px 0 0;
+    transform:translateY(105%); transition:transform .26s cubic-bezier(.2,.8,.2,1); padding:8px 14px 22px; box-shadow:0 -8px 30px rgba(0,0,0,0.3);}
+  .sheet.show{transform:translateY(0);}
+  .sheet-handle{width:38px; height:5px; border-radius:3px; background:var(--border); margin:6px auto 10px;}
+  .sheet-title{font-size:13px; font-weight:700; color:var(--text2); text-transform:uppercase; letter-spacing:.4px; padding:0 8px 8px;}
+  .sheet-item{display:flex; align-items:center; gap:12px; padding:14px 12px; border-radius:12px; font-size:15px; font-weight:600;
+    color:var(--text); cursor:pointer; border:none; background:none; width:100%; text-align:left; min-height:48px;}
+  .sheet-item:active{background:var(--disabled-bg);}
+  .sheet-item svg{width:20px; height:20px; flex-shrink:0;}
+  .sheet-item.destructive{color:var(--error);} .sheet-item.destructive svg{color:var(--error);}
+  .sheet-item.neutral svg{color:var(--text2);}
+  .sheet-cancel{margin-top:6px; border-top:1px solid var(--border); padding-top:6px;}
+
+  /* confirm dialog */
+  .dialog{position:absolute; inset:0; display:flex; align-items:center; justify-content:center; padding:24px; opacity:0; pointer-events:none; transition:opacity .2s;}
+  .dialog.show{opacity:1; pointer-events:auto;}
+  .dialog .card{background:var(--card); border-radius:18px; padding:22px; width:100%; max-width:320px; box-shadow:0 12px 40px rgba(0,0,0,0.4);}
+  .dialog .d-title{font-size:17px; font-weight:700; margin-bottom:8px;}
+  .dialog .d-body{font-size:14px; color:var(--text2); line-height:1.5; margin-bottom:18px;}
+  .dialog .d-actions{display:flex; gap:10px;}
+  .btn{flex:1; border-radius:12px; padding:14px; font-size:15px; font-weight:700; border:none; cursor:pointer; min-height:48px;}
+  .btn.primary{background:var(--brand); color:#fff;} .btn.ghost{background:var(--disabled-bg); color:var(--text);}
+  .btn.destructive{background:var(--error); color:#fff;}
+
+  .toast{position:absolute; left:50%; bottom:24px; transform:translateX(-50%) translateY(20px); background:var(--text);
+    color:var(--bg); padding:11px 16px; border-radius:12px; font-size:13px; font-weight:600; opacity:0; pointer-events:none;
+    transition:opacity .2s, transform .2s; white-space:nowrap; box-shadow:0 4px 12px rgba(0,0,0,0.3); z-index:30;}
+  [data-theme="dark"] .toast{background:#fff; color:#111;}
+  .toast.show{opacity:1; transform:translateX(-50%) translateY(0);}
+  .caption{max-width:420px; font-size:12px; color:#555f61; margin-top:14px; line-height:1.5; text-align:center;}
+</style>
+</head>
+<body>
+  <div class="toolbar">
+    <button data-state="populated" class="active">Reports</button>
+    <button data-state="empty">Empty</button>
+    <button id="themeBtn">🌙 Dark</button>
+  </div>
+
+  <div class="phone">
+    <div class="screen">
+      <div class="app-header">
+        <button class="back" aria-label="Back"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M15 6l-6 6 6 6"/></svg></button>
+        <div class="htitle">
+          <div class="nm">Moderation</div>
+          <div class="sub">Spring Blobs · you own this wave</div>
+        </div>
+        <span class="owner-tag">Owner</span>
+      </div>
+
+      <div class="list" id="list"></div>
+
+      <div class="backdrop" id="backdrop"></div>
+      <div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-label="Report actions">
+        <div class="sheet-handle"></div>
+        <div class="sheet-title" id="sheetTitle">Report actions</div>
+        <div id="sheetItems"></div>
+        <button class="sheet-item sheet-cancel neutral" id="sheetCancel">Cancel</button>
+      </div>
+
+      <div class="dialog" id="dialog">
+        <div class="card">
+          <div class="d-title" id="dTitle"></div>
+          <div class="d-body" id="dBody"></div>
+          <div class="d-actions">
+            <button class="btn ghost" id="dCancel">Cancel</button>
+            <button class="btn" id="dConfirm">Confirm</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="toast" id="toast"></div>
+    </div>
+  </div>
+
+  <div class="caption">
+    Owner moderation (REQ-22/31) — Dismiss, Remove photo from wave, or Ban user from wave. Dismissed reports stay listed with a
+    Dismissed marker (records persist, INV-7) and stop counting toward the poster's ban. Reports on frozen-wave photos are info-only
+    and never appear here (REQ-32). Manual ban-from-wave is distinct from the automatic posting ban.
+  </div>
+
+<script>
+const I={
+  flag:'<svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 3v18M6 4h11l-2 4 2 4H6"/></svg>',
+  check:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5 12l5 5L20 7"/></svg>',
+  imgOff:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 3l18 18" stroke-linecap="round"/></svg>',
+  ban:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M5 5l14 14" stroke-linecap="round"/></svg>',
+  dots:'<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="19" r="1.6"/></svg>',
+  shield:'<svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6l8-3z"/><path d="M9 12l2 2 4-4" stroke-linecap="round"/></svg>',
+};
+let reports=[
+  {id:1, photo:'a1b2c3d4', reporter:'@peaky_blinder', date:'Jan 1', reason:'Contains a stranger’s face without blur', dismissed:false},
+  {id:2, photo:'e5f6g7h8', reporter:'@trailmix', date:'Dec 30', reason:'Off-topic for this wave', dismissed:false},
+  {id:3, photo:'i9j0k1l2', reporter:'@somewhere', date:'Dec 28', reason:'Spam / advertising', dismissed:true},
+];
+let state='populated';
+let activeReport=null;
+
+function render(){
+  const list=document.getElementById('list');
+  if(state==='empty'){
+    list.innerHTML=`<div class="empty">
+      <div class="ic">${I.shield}</div>
+      <div class="t">No pending reports</div>
+      <div class="s">All clear! Nothing has been flagged for review in this wave.</div>
+    </div>`;
+    return;
+  }
+  const pending=reports.filter(r=>!r.dismissed).length;
+  list.innerHTML=`<div class="info-note">${pending} pending · dismissed reports stay on record</div>`+
+    reports.map(r=>`
+    <div class="report ${r.dismissed?'dismissed':''}" data-id="${r.id}">
+      <div class="r-ic">${r.dismissed?I.check:I.flag}</div>
+      <div class="r-main">
+        <div class="r-title">Photo #${r.photo} ${r.dismissed?'<span class="pill dismissed">Dismissed</span>':''}</div>
+        <div class="r-meta">${r.reporter} · ${r.date}</div>
+        <div class="r-reason">“${r.reason}”</div>
+      </div>
+      <span class="r-dots">${I.dots}</span>
+    </div>`).join('');
+  list.querySelectorAll('.report').forEach(el=>el.addEventListener('click',()=>openActions(reports.find(r=>r.id==el.dataset.id))));
+}
+
+function openActions(r){
+  if(!r) return; activeReport=r;
+  const items=document.getElementById('sheetItems');
+  document.getElementById('sheetTitle').textContent = r.dismissed?`Report #${r.id} · dismissed`:`Report #${r.id} · Photo #${r.photo}`;
+  const acts=[];
+  if(!r.dismissed) acts.push({label:'Dismiss report', icon:I.check, cls:'neutral', act:()=>dismiss(r)});
+  acts.push({label:'Remove photo from wave', icon:I.imgOff, cls:'destructive', act:()=>confirmDlg('Remove this photo from the wave?','The photo stays in the feed and any other waves — it just leaves Spring Blobs.','Remove',()=>toast('Photo removed from wave'))});
+  acts.push({label:'Ban user from wave', icon:I.ban, cls:'destructive', act:()=>confirmDlg('Ban this user from the wave?','They won’t be able to post to Spring Blobs. This is separate from the system-wide posting ban.','Ban',()=>toast('User banned from wave'))});
+  items.innerHTML=acts.map((a,i)=>`<button class="sheet-item ${a.cls}" data-i="${i}">${a.icon}<span>${a.label}</span></button>`).join('');
+  items.querySelectorAll('.sheet-item').forEach(btn=>{ const a=acts[parseInt(btn.dataset.i,10)]; btn.addEventListener('click',()=>{ closeSheet(); a.act(); }); });
+  document.getElementById('sheet').classList.add('show'); document.getElementById('backdrop').classList.add('show');
+}
+function closeSheet(){ document.getElementById('sheet').classList.remove('show'); document.getElementById('backdrop').classList.remove('show'); }
+function dismiss(r){ r.dismissed=true; render(); toast('Report dismissed — it no longer counts toward the ban'); }
+
+function confirmDlg(title,body,label,onConfirm){
+  document.getElementById('dTitle').textContent=title;
+  document.getElementById('dBody').textContent=body;
+  const c=document.getElementById('dConfirm'); c.textContent=label; c.className='btn destructive';
+  c.onclick=()=>{ document.getElementById('dialog').classList.remove('show'); onConfirm&&onConfirm(); };
+  document.getElementById('dialog').classList.add('show');
+}
+
+let toastTimer;
+function toast(m){ const t=document.getElementById('toast'); t.textContent=m; t.classList.add('show'); clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.classList.remove('show'),2000); }
+
+document.getElementById('sheetCancel').addEventListener('click',closeSheet);
+document.getElementById('dCancel').addEventListener('click',()=>document.getElementById('dialog').classList.remove('show'));
+document.getElementById('backdrop').addEventListener('click',()=>{closeSheet(); document.getElementById('dialog').classList.remove('show');});
+document.querySelectorAll('.toolbar button[data-state]').forEach(b=>b.addEventListener('click',()=>{
+  state=b.dataset.state; document.querySelectorAll('.toolbar button[data-state]').forEach(x=>x.classList.remove('active')); b.classList.add('active'); render();
+}));
+document.getElementById('themeBtn').addEventListener('click',()=>{ const r=document.documentElement; const dark=r.getAttribute('data-theme')==='dark';
+  r.setAttribute('data-theme',dark?'light':'dark'); document.getElementById('themeBtn').textContent=dark?'🌙 Dark':'☀️ Light'; });
+render();
+</script>
+</body>
+</html>

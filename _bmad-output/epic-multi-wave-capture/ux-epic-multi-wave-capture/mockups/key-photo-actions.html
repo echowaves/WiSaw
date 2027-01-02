@@ -1,0 +1,319 @@
+<!--
+  Governing contracts:
+    EXPERIENCE.md#component-patterns (frozen marker, delete vs remove, report control, public report count)
+    EXPERIENCE.md#state-patterns (validation, rejection/dedupe, blocked delete)
+    EXPERIENCE.md#key-flows (Flow 3 — a frozen photo she still wants to file; Flow 5 — reports)
+    DESIGN.md#components (frozen marker, delete vs remove actions, report control + public count)
+  Epic: REQ-23, REQ-24, REQ-25, REQ-26, REQ-27, REQ-28, REQ-32, INV-4, INV-7.
+  Tokens: real LIGHT_THEME / DARK_THEME values. Self-contained, zero external requests.
+-->
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>WiSaw — photo actions: frozen, delete vs remove, report</title>
+<style>
+  :root{
+    --brand:#EA5E3D;
+    --bg:#ffffff; --card:#FFFFFF; --surface:#FFFFFF;
+    --text:#555f61; --text2:rgba(85,95,97,0.7); --text-disabled:rgba(85,95,97,0.72);
+    --border:rgba(0,0,0,0.08); --card-border:rgba(0,0,0,0.06);
+    --interactive-bg:rgba(234,94,61,0.05); --interactive-2:rgba(234,94,61,0.1);
+    --info:#1D4ED8; --info-bg:rgba(29,78,216,0.1);
+    --edit:#15803D; --error:#C81E33; --error-bg:rgba(200,30,51,0.12); --error-border:rgba(200,30,51,0.3);
+    --success:#0B72A8; --success-bg:rgba(11,114,168,0.12); --caution:#C2410C;
+    --link:#0B6FE0; --link-bg:rgba(11,111,224,0.1);
+    --header:#f8f9fa; --shadow:rgba(0,0,0,0.25); --disabled-bg:rgba(85,95,97,0.05);
+  }
+  [data-theme="dark"]{
+    --bg:#121212; --card:#1E1E1E; --surface:#1A1A1A;
+    --text:#FFFFFF; --text2:rgba(255,255,255,0.7); --text-disabled:rgba(255,255,255,0.4);
+    --border:rgba(255,255,255,0.12); --card-border:rgba(255,255,255,0.12);
+    --interactive-bg:#563027; --interactive-2:rgba(234,94,61,0.2);
+    --info:#60A5FA; --info-bg:rgba(96,165,250,0.18);
+    --edit:#30D158; --error:#FF6B7D; --error-bg:rgba(255,107,125,0.2); --error-border:rgba(255,107,125,0.4);
+    --success:#5DD3FD; --success-bg:rgba(93,211,253,0.2); --caution:#FFB84D;
+    --link:#7CC3FF; --link-bg:rgba(124,195,255,0.14);
+    --header:#1F1F1F; --shadow:rgba(0,0,0,0.3); --disabled-bg:rgba(255,255,255,0.05);
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+  body{margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    background:#e9EBEC; color:var(--text); display:flex; flex-direction:column; align-items:center; min-height:100vh; padding:16px;}
+  [data-theme="dark"] body{background:#000;}
+  .toolbar{display:flex; gap:8px; flex-wrap:wrap; justify-content:center; margin-bottom:14px; max-width:420px;}
+  .toolbar button{border:1px solid var(--border); background:var(--card); color:var(--text); border-radius:999px;
+    padding:7px 12px; font-size:12px; font-weight:600; cursor:pointer;}
+  .toolbar button.active{background:var(--brand); color:#fff; border-color:var(--brand);}
+  .phone{width:390px; max-width:100vw; height:780px; background:var(--bg); border-radius:44px; position:relative;
+    overflow:hidden; box-shadow:0 20px 60px rgba(0,0,0,0.3); border:10px solid #111;}
+  .screen{position:absolute; inset:0; display:flex; flex-direction:column; background:var(--bg);}
+  .app-header{height:80px; padding-top:34px; background:var(--header); border-bottom:1px solid var(--border);
+    display:flex; align-items:center; justify-content:center;}
+  .app-header .title{font-size:17px; font-weight:700;}
+
+  /* photo detail sheet */
+  .detail{flex:1; overflow:auto; display:flex; flex-direction:column;}
+  .photo{height:340px; background:linear-gradient(135deg,var(--interactive-2),var(--disabled-bg)); position:relative; flex-shrink:0;}
+  .photo .ctx{position:absolute; top:12px; left:12px; background:rgba(0,0,0,0.55); color:#fff; font-size:11px; font-weight:600;
+    padding:5px 10px; border-radius:999px; display:flex; align-items:center; gap:5px;}
+  .detail-body{padding:16px; display:flex; flex-direction:column; gap:14px;}
+
+  /* frozen marker */
+  .frozen-marker{display:flex; align-items:flex-start; gap:10px; background:var(--info-bg); border:1px solid var(--info);
+    border-radius:12px; padding:12px;}
+  .frozen-marker .ic{color:var(--info); flex-shrink:0; margin-top:1px;}
+  .frozen-marker .tx{font-size:13px; line-height:1.45; color:var(--text);}
+  .frozen-marker .tx b{color:var(--info);}
+  .frozen-marker .wave{font-weight:700;}
+
+  /* report count row */
+  .meta-row{display:flex; align-items:center; justify-content:space-between;}
+  .report-count{display:flex; align-items:center; gap:6px; color:var(--text2); font-size:13px; font-weight:600;}
+  .report-count svg{color:var(--caution);}
+  .report-count.zero{opacity:.6;}
+  .byline{font-size:13px; color:var(--text2);}
+
+  /* actions */
+  .actions{display:flex; flex-direction:column; gap:10px;}
+  .action-row{display:flex; gap:10px;}
+  .act{flex:1; display:flex; align-items:center; justify-content:center; gap:7px; border-radius:12px; padding:13px 10px;
+    font-size:14px; font-weight:700; border:1px solid var(--border); background:var(--card); color:var(--text); cursor:pointer; min-height:48px;}
+  .act svg{width:18px; height:18px;}
+  .act.report{color:var(--caution); border-color:var(--border);}
+  .act.reported{color:var(--text-disabled); background:var(--disabled-bg); cursor:default;}
+  .act.remove{color:var(--link); background:var(--link-bg); border-color:transparent;}
+  .act.delete{color:var(--error); background:var(--error-bg); border-color:var(--error-border);}
+  .act.delete.blocked{color:var(--text-disabled); background:var(--disabled-bg); border-color:var(--border); cursor:default;}
+  .act .sub{font-size:11px; font-weight:500; opacity:.8;}
+  .hint{font-size:12px; color:var(--text2); line-height:1.4; margin-top:-4px;}
+
+  /* report sheet */
+  .backdrop{position:absolute; inset:0; background:rgba(0,0,0,0.5); opacity:0; pointer-events:none; transition:opacity .2s;}
+  .backdrop.show{opacity:1; pointer-events:auto;}
+  .sheet{position:absolute; left:0; right:0; bottom:0; background:var(--card); border-radius:20px 20px 0 0;
+    transform:translateY(105%); transition:transform .26s cubic-bezier(.2,.8,.2,1); padding:8px 18px 24px; box-shadow:0 -8px 30px rgba(0,0,0,0.3);}
+  .sheet.show{transform:translateY(0);}
+  .sheet-handle{width:38px; height:5px; border-radius:3px; background:var(--border); margin:6px auto 12px;}
+  .sheet-title{font-size:17px; font-weight:700; margin-bottom:4px;}
+  .sheet-sub{font-size:13px; color:var(--text2); margin-bottom:14px; line-height:1.4;}
+  .field label{font-size:12px; font-weight:700; color:var(--text2); text-transform:uppercase; letter-spacing:.4px; display:block; margin-bottom:6px;}
+  .field label .req{color:var(--error);}
+  .field textarea{width:100%; min-height:88px; border:1px solid var(--border); border-radius:12px; background:var(--bg);
+    color:var(--text); font-size:15px; padding:12px; font-family:inherit; resize:none;}
+  .field textarea:focus{outline:none; border-color:var(--brand);}
+  .field.invalid textarea{border-color:var(--error);}
+  .field .err{font-size:12px; color:var(--error); margin-top:6px; display:none;}
+  .field.invalid .err{display:block;}
+  .sheet-actions{display:flex; gap:10px; margin-top:16px;}
+  .btn{flex:1; border-radius:12px; padding:14px; font-size:15px; font-weight:700; border:none; cursor:pointer; min-height:48px;}
+  .btn.primary{background:var(--brand); color:#fff;}
+  .btn.ghost{background:var(--disabled-bg); color:var(--text);}
+  .btn.destructive{background:var(--error); color:#fff;}
+
+  /* confirm dialog */
+  .dialog{position:absolute; inset:0; display:flex; align-items:center; justify-content:center; padding:24px;
+    opacity:0; pointer-events:none; transition:opacity .2s;}
+  .dialog.show{opacity:1; pointer-events:auto;}
+  .dialog .card{background:var(--card); border-radius:18px; padding:22px; width:100%; max-width:320px; box-shadow:0 12px 40px rgba(0,0,0,0.4);}
+  .dialog .d-title{font-size:17px; font-weight:700; margin-bottom:8px;}
+  .dialog .d-body{font-size:14px; color:var(--text2); line-height:1.5; margin-bottom:18px;}
+  .dialog .d-body b{color:var(--text);}
+  .dialog .d-actions{display:flex; gap:10px;}
+
+  .toast{position:absolute; left:50%; bottom:24px; transform:translateX(-50%) translateY(20px); background:var(--text);
+    color:var(--bg); padding:11px 16px; border-radius:12px; font-size:13px; font-weight:600; opacity:0; pointer-events:none;
+    transition:opacity .2s, transform .2s; white-space:nowrap; box-shadow:0 4px 12px rgba(0,0,0,0.3); z-index:5;}
+  [data-theme="dark"] .toast{background:#fff; color:#111;}
+  .toast.show{opacity:1; transform:translateX(-50%) translateY(0);}
+  .caption{max-width:420px; font-size:12px; color:#555f61; margin-top:14px; line-height:1.5; text-align:center;}
+</style>
+</head>
+<body>
+  <div class="toolbar">
+    <button data-state="normal" class="active">Normal photo</button>
+    <button data-state="frozen">Frozen photo</button>
+    <button data-state="reported">Already reported</button>
+    <button id="themeBtn">🌙 Dark</button>
+  </div>
+
+  <div class="phone">
+    <div class="screen">
+      <div class="app-header"><div class="title">Photo</div></div>
+
+      <div class="detail">
+        <div class="photo">
+          <div class="ctx" id="ctxChip">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2c-3.5 5.2-6 7.4-6 10.4A6 6 0 0 0 18 12.4C18 9.4 15.5 7.2 12 2z"/></svg>
+            <span id="ctxText">In Spring Blobs</span>
+          </div>
+        </div>
+        <div class="detail-body">
+          <!-- frozen marker (only when frozen) -->
+          <div class="frozen-marker" id="frozenMarker" style="display:none;">
+            <span class="ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2v20M4 5l16 14M20 5L4 19"/></svg></span>
+            <span class="tx"><b>Frozen</b> — belongs to <span class="wave" id="frozenWave">Spring Blobs</span>. It can't be deleted or commented on, anywhere. You can still move it between your other waves.</span>
+          </div>
+
+          <div class="meta-row">
+            <span class="byline">by @mira · 2 days ago</span>
+            <span class="report-count" id="reportCount" title="Public abuse-report count">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M6 3v18M6 4h11l-2 4 2 4H6"/></svg>
+              <span id="reportCountNum">0</span>
+            </span>
+          </div>
+
+          <div class="actions">
+            <div class="action-row">
+              <button class="act report" id="reportBtn">
+                <svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 3v18M6 4h11l-2 4 2 4H6"/></svg> Report
+              </button>
+              <button class="act" id="bookmarkBtn">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 3h12v18l-6-4-6 4V3z"/></svg> Save
+              </button>
+              <button class="act" id="shareBtn">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="6" cy="12" r="2.5"/><circle cx="17" cy="6" r="2.5"/><circle cx="17" cy="18" r="2.5"/><path d="M8 11l7-4M8 13l7 4"/></svg> Share
+              </button>
+            </div>
+            <div class="action-row">
+              <button class="act remove" id="removeBtn">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+                <span>Remove from wave</span>
+              </button>
+              <button class="act delete" id="deleteBtn">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>
+                <span>Delete photo</span>
+              </button>
+            </div>
+            <div class="hint" id="actionHint"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- report sheet -->
+      <div class="backdrop" id="backdrop"></div>
+      <div class="sheet" id="reportSheet" role="dialog" aria-modal="true" aria-label="Report photo">
+        <div class="sheet-handle"></div>
+        <div class="sheet-title" id="reportTitle">Report this photo</div>
+        <div class="sheet-sub" id="reportSub">This goes to the wave's moderators. You can report a photo once.</div>
+        <div class="field" id="reasonField">
+          <label for="reason">Reason <span class="req" id="reqMark">*</span></label>
+          <textarea id="reason" placeholder="What's wrong with this photo?"></textarea>
+          <div class="err">Add a short reason so moderators know what to look for.</div>
+        </div>
+        <div class="sheet-actions">
+          <button class="btn ghost" id="reportCancel">Cancel</button>
+          <button class="btn primary" id="reportSubmit">Send report</button>
+        </div>
+      </div>
+
+      <!-- confirm dialog -->
+      <div class="dialog" id="dialog">
+        <div class="card">
+          <div class="d-title" id="dTitle"></div>
+          <div class="d-body" id="dBody"></div>
+          <div class="d-actions">
+            <button class="btn ghost" id="dCancel">Cancel</button>
+            <button class="btn" id="dConfirm">Confirm</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="toast" id="toast"></div>
+    </div>
+  </div>
+
+  <div class="caption">
+    Photo detail — frozen marker + reason, delete vs remove (distinct labels/confirms), wave-scoped report with required reason,
+    public report count, already-reported state. Frozen photos keep "Remove from wave" (curation survives, REQ-24) but never delete (REQ-25).
+  </div>
+
+<script>
+let state='normal';
+const $=id=>document.getElementById(id);
+let scope='wave'; // 'wave' (reason required) or 'global' (optional)
+
+function applyState(){
+  const frozen = state==='frozen';
+  const reported = state==='reported';
+  $('frozenMarker').style.display = frozen?'flex':'none';
+  $('ctxText').textContent = frozen ? 'In Spring Blobs (frozen)' : 'In Spring Blobs';
+  // report count
+  const count = reported?2:0;
+  $('reportCountNum').textContent=count;
+  $('reportCount').classList.toggle('zero', count===0);
+  // report button
+  const rb=$('reportBtn');
+  rb.className='act report'+(reported?' reported':'');
+  rb.innerHTML = reported
+    ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 12l5 5L20 7"/></svg> Reported'
+    : '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 3v18M6 4h11l-2 4 2 4H6"/></svg> Report';
+  // delete button
+  const db=$('deleteBtn');
+  if(frozen){ db.className='act delete blocked'; db.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg> <span>Frozen</span>'; }
+  else { db.className='act delete'; db.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg> <span>Delete photo</span>'; }
+  // hint
+  $('actionHint').textContent = frozen
+    ? 'Frozen photos can\'t be deleted from the app — only a system admin can, outside WiSaw. You can still remove them from unfrozen waves.'
+    : 'Delete removes the photo for everyone. Remove only takes it out of this wave.';
+}
+
+function openReport(){
+  if(state==='reported'){ toast('You\'ve already reported this photo.'); return; }
+  // scope: frozen photo reports are info-only but still collected; wave-scoped requires reason
+  scope='wave';
+  $('reportTitle').textContent='Report this photo';
+  $('reportSub').textContent = state==='frozen'
+    ? 'This photo is in a frozen wave. Your report is recorded for administrators — it won\'t be shown to other users or count toward bans.'
+    : 'This goes to the wave\'s moderators. You can report a photo once.';
+  $('reqMark').style.display='';
+  $('reasonField').classList.remove('invalid');
+  $('reason').value='';
+  $('reportSheet').classList.add('show'); $('backdrop').classList.add('show');
+}
+function closeReport(){ $('reportSheet').classList.remove('show'); $('backdrop').classList.remove('show'); }
+
+function submitReport(){
+  const v=$('reason').value.trim();
+  if(scope==='wave' && !v){ $('reasonField').classList.add('invalid'); return; }
+  closeReport(); toast('Reported to moderators');
+}
+
+function confirmDialog(title, body, confirmLabel, destructive, onConfirm){
+  $('dTitle').textContent=title; $('dBody').innerHTML=body;
+  const c=$('dConfirm'); c.textContent=confirmLabel;
+  c.className='btn '+(destructive?'destructive':'primary');
+  c.onclick=()=>{ $('dialog').classList.remove('show'); onConfirm&&onConfirm(); };
+  $('dialog').classList.add('show');
+}
+
+function doDelete(){
+  if(state==='frozen'){ toast('Frozen — belongs to Spring Blobs. It can\'t be deleted.'); return; }
+  confirmDialog('Delete for everyone?', 'This removes the photo itself — for you, your waves, and the feed. This can\'t be undone.', 'Delete', true,
+    ()=>toast('Photo deleted'));
+}
+function doRemove(){
+  confirmDialog('Remove from Spring Blobs?', 'The photo stays in your other waves and the feed — it just leaves this wave.', 'Remove', false,
+    ()=>toast('Removed from wave'));
+}
+
+let toastTimer;
+function toast(m){ const t=$('toast'); t.textContent=m; t.classList.add('show'); clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.classList.remove('show'),1800); }
+
+function setState(s){ state=s; document.querySelectorAll('.toolbar button[data-state]').forEach(b=>b.classList.toggle('active',b.dataset.state===s)); applyState(); }
+
+$('reportBtn').addEventListener('click',openReport);
+$('reportCancel').addEventListener('click',closeReport);
+$('reportSubmit').addEventListener('click',submitReport);
+$('backdrop').addEventListener('click',()=>{closeReport(); $('dialog').classList.remove('show');});
+$('dCancel').addEventListener('click',()=>$('dialog').classList.remove('show'));
+$('deleteBtn').addEventListener('click',doDelete);
+$('removeBtn').addEventListener('click',doRemove);
+document.querySelectorAll('.toolbar button[data-state]').forEach(b=>b.addEventListener('click',()=>setState(b.dataset.state)));
+$('themeBtn').addEventListener('click',()=>{ const r=document.documentElement; const dark=r.getAttribute('data-theme')==='dark';
+  r.setAttribute('data-theme',dark?'light':'dark'); $('themeBtn').textContent=dark?'🌙 Dark':'☀️ Light'; });
+
+applyState();
+</script>
+</body>
+</html>
